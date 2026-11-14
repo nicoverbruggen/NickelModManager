@@ -39,6 +39,10 @@ class ModStore {
     // removeDisabled deletes both failsafe files and the saved copy of an inactive mod.
     // On failure, completed removals remain. The user can retry.
     bool removeDisabled(const QString &file, QString &error);
+    // forget removes a disabled, unloaded mod's saved library and state entry.
+    // Refuses installed or held libraries. Mod-owned settings are untouched.
+    // If saving state fails, the entry remains for retry but its copy is gone.
+    bool forget(const QString &file, QString &error);
 
     // mods returns a borrowed view. Do not retain element references across
     // start or rescan, which can append or reorder entries.
