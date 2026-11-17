@@ -28,7 +28,8 @@ class PagedList final : public QWidget {
   public:
     PagedList(const Context &context, const QString &prefix, QWidget *parent = nullptr);
     void clear();
-    void addWidget(QWidget *row, bool keepWithNext = false);
+    // A section heading starts a group that stays on one page if it fits.
+    void addWidget(QWidget *row, bool startsSection = false);
     void setPage(int page);
     // Recomputes page breaks and child geometries after an item's content changes.
     void refresh();
@@ -50,7 +51,7 @@ class PagedList final : public QWidget {
     // No member defaults: GCC 4.9 cannot brace-initialise such a struct.
     struct Item {
         QPointer<QWidget> widget;
-        bool keepWithNext;
+        bool startsSection;
     };
     void paginate();
     void place();
