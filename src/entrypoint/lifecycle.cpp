@@ -123,8 +123,9 @@ bool Lifecycle::remove(QString &error) {
     // Only actual removal clears the receipt. Reinstall can seed the marker
     // again without discarding saved state or recreating it on ordinary boots.
     // A reinstall arms the failsafe again, even for the same library.
-    return discard(receipt_, error) && discard(confirmed_, error) &&
-           discard(storage_ + "/uninstall-now", error) && discard(storage_ + "/uninstall", error);
+    return discard(storage_ + "/restore-off", error) && discard(receipt_, error) &&
+           discard(confirmed_, error) && discard(storage_ + "/uninstall-now", error) &&
+           discard(storage_ + "/uninstall", error);
 }
 
 bool Lifecycle::arm(QString &error) {

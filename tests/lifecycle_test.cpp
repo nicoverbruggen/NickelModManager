@@ -82,6 +82,7 @@ void uninstallAndReinstall() {
         CHECK(!symlink("/etc/init.d/nickelmodmanager", QFile::encodeName(system.root() + "/etc/rc6.d/S00nickelmodmanager").constData()));
         write(system.storage() + "/restore/Kobo.tgz", "restore package");
         if (trigger == 0) {
+            write(system.storage() + "/restore/unrelated", "preserve");
             CHECK(QFile::remove(system.storage() + "/uninstall"));
         } else if (trigger == 1) {
             write(system.storage() + "/uninstall-now", "");
@@ -95,7 +96,12 @@ void uninstallAndReinstall() {
         CHECK(!QFile::exists(system.confirmed()));
         CHECK(!QFile::exists(system.root() + "/etc/init.d/nickelmodmanager"));
         CHECK(!QFileInfo(system.root() + "/etc/rc6.d/S00nickelmodmanager").isSymLink());
-        CHECK(!QFile::exists(system.storage() + "/restore"));
+        if (trigger == 0) {
+            CHECK(read(system.storage() + "/restore/unrelated") == "preserve");
+        } else {
+            CHECK(!QFile::exists(system.storage() + "/restore"));
+        }
+        CHECK(!QFile::exists(system.storage() + "/restore-off"));
         CHECK(read(system.root() + "/usr/local/Kobo/imageformats/libnm.so") == "installed mod");
         if (trigger != 2) {
             CHECK(read(system.storage() + "/state.json") == "saved state");

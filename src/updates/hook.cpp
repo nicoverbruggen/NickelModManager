@@ -235,14 +235,14 @@ bool UpdateHook::setEnabled(bool on, const QStringList &libraries, QString &erro
         if (!uninstall(error)) {
             return false;
         }
-        for (const char *name : {"Kobo.tgz", "Kobo.tgz.sha256", "manager.sha256", "manifest"}) {
+        for (const char *name : {"Kobo.tgz", "Kobo.tgz.sha256", "manager.sha256", "manifest", "manifest.sha256"}) {
             const QString path = restore + "/" + name;
             if (unlink(nativePath(path).constData()) && errno != ENOENT) {
                 error = path + ": " + systemError();
                 return false;
             }
         }
-        if (rmdir(nativePath(restore).constData()) && errno != ENOENT) {
+        if (rmdir(nativePath(restore).constData()) && errno != ENOENT && errno != ENOTEMPTY && errno != EEXIST) {
             error = restore + ": " + systemError();
             return false;
         }
