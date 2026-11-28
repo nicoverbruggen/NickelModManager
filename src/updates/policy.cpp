@@ -933,10 +933,13 @@ bool installHooks(QString &error) {
         PREPARE("_ZN17QueuedSyncCommand6cancelEv", queuedCancel6, realQueuedCancel, false) &&
         PREPARE("_ZN17QueuedSyncCommand6isIdleEv", queuedIdle6, realQueuedIdle, false);
 #else
+    const bool hasLegacyOptional = dlsym(library, "_ZN24OptionalQT6UpgradeDialog16staticMetaObjectE") != nullptr;
+    constexpr auto showOptionalSymbol = "_ZN23OneStoreServiceSettings38getShowOptionalQT6AccessibilityUpgradeEv";
+    const bool hookShowOptional = hasLegacyOptional || findSlot(map, showOptionalSymbol) != nullptr;
     complete = complete &&
         PREPARE("_ZN14UpgradeCommand26requestUpgradeConfirmationE11UpgradeTypeRK7QString", requestConfirmation, realRequest, false) &&
         PREPARE("_ZN14UpgradeCommand33abortUpgradeWithoutCancellingSyncEv", abortUpgrade, realAbort, false) &&
-        PREPARE("_ZN23OneStoreServiceSettings38getShowOptionalQT6AccessibilityUpgradeEv", showMajor, realShowMajor, true) &&
+        (!hookShowOptional || PREPARE(showOptionalSymbol, showMajor, realShowMajor, false)) &&
         PREPARE("_ZN19ApplicationSettings19availableQt6UpgradeEv", availableMajor, realAvailableMajor, true) &&
         PREPARE("_ZN19UpgradeCheckCommand13upgradeResultERK18UpgradeCheckResult", checkResult, realCheckResult, false) &&
         PREPARE("_ZN19UpgradeCheckCommandC1EP9SyncStateP7QObjectb", checkCtor, realCheckCtor, true) &&
@@ -950,7 +953,7 @@ bool installHooks(QString &error) {
             lookup(library, "_ZNK14UpgradeCommand17isQt5ToQt6UpgradeEv", isMajorUpgrade) &&
             lookup(library, "_ZN25Qt6UpgradeWorkflowManager27upgradeConfirmationRejectedEv", rejectWorkflow);
     }
-    if (dlsym(library, "_ZN24OptionalQT6UpgradeDialog16staticMetaObjectE") && !realShowMajor) {
+    if (hasLegacyOptional && !realShowMajor) {
         complete = false;
     }
 #endif
