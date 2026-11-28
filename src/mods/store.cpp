@@ -5,7 +5,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <algorithm>
+#include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -15,78 +17,105 @@ ModStore::ModStore(QString plugins, QString storage, QString self, QString firmw
       firmware_(std::move(firmware)), putBack_(putBack) {
 }
 
-// While a NickelHook mod starts, its failsafe moves the library out of the
-// way and moves it back after the mod's delay. When Nickel stops before then,
-// or when the Qt 6 port's compatibility check fails, the library stays there.
-// Upstream NickelHook renames it in place to <file>.failsafe. Its Qt 6 port
-// moves it one folder up, because Qt 6 loads any file in a plugin folder.
-QString ModStore::failsafe(const QString &file) const {
-    for (const QString &path : {plugins_ + "/" + file + ".failsafe",
-                                QFileInfo(plugins_).absolutePath() + "/" + file + ".failsafe"}) {
-        if (isRegularFile(path)) {
-            return path;
-        }
-    }
-    return QString();
+namespace {
+QStringList heldPaths(const QString &plugins, const QString &file) {
+    return {plugins + "/" + file + ".failsafe",
+            QFileInfo(plugins).absolutePath() + "/" + file + ".failsafe"};
 }
 
-namespace {
-// Save each file before removing it. A missing file needs no work; a failed
-// backup must leave the installed file available. Earlier removals remain if
-// a later removal fails. removedHash records the first file processed.
-bool saveAndRemoveFile(const QString &path,
-                       const QString &savedPath,
-                       QString &removedHash,
-                       QString &error) {
-    if (path.isEmpty() || !isRegularFile(path)) {
+// A separate digest lets us verify a saved library if state.json is lost.
+QString savedChecksum(const QString &path) {
+    if (!isRegularFile(path)) {
+        return {};
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() != 64) {
+        return {};
+    }
+    return QString::fromLatin1(file.read(64));
+}
+
+bool recordChecksum(const QString &library, const QString &hash, QString &error) {
+    const QString path = library + ".sha256";
+    if (savedChecksum(path) == hash) {
         return true;
     }
-
-    const QString sourceHash = hashFile(path, error);
-    if (sourceHash.isEmpty()) {
+    QSaveFile file(path);
+    const QByteArray digest = hash.toLatin1();
+    if (!file.open(QIODevice::WriteOnly) || file.write(digest) != digest.size() || !file.commit()) {
+        error = path + ": " + file.errorString();
         return false;
     }
+    return true;
+}
 
-    const bool savedCopyMatches = hashFile(savedPath, error) == sourceHash;
-    if (!savedCopyMatches) {
-        if (!copyFile(path, savedPath, sourceHash, error)) {
-            return false;
-        }
+// Only ENOENT establishes that a path is free for installation.
+bool pathAbsent(const QString &path) {
+    struct stat metadata;
+    return lstat(nativePath(path).constData(), &metadata) < 0 && errno == ENOENT;
+}
+
+bool removeLibraryFile(const QString &path, QString &error) {
+    if (pathAbsent(path)) {
+        return true;
     }
-
+    if (!isRegularFile(path)) {
+        error = path + ": expected a regular library";
+        return false;
+    }
     if (unlink(nativePath(path).constData()) != 0) {
         error = path + ": " + systemError();
         return false;
     }
     syncDirectory(QFileInfo(path).absolutePath());
-
-    if (removedHash.isEmpty()) {
-        removedHash = sourceHash;
-    }
     return true;
 }
-
 } // namespace
 
-// Keep a copy before removing a mod. Remove the failsafe first so NickelHook
-// cannot restore it later. If both files are already absent, retain the saved
-// hash so turning off an already disabled mod still succeeds.
-QString ModStore::saveAndRemoveLibrary(const QString &filename, QString &error) {
-    const QString installedPath = plugins_ + "/" + filename;
-    const QString savedPath = storage_ + "/mods/" + filename;
-    QString removedHash;
+QString ModStore::failsafe(const QString &file) const {
+    for (const QString &path : heldPaths(plugins_, file)) {
+        if (isRegularFile(path)) {
+            return path;
+        }
+    }
+    return {};
+}
 
-    for (const QString &path : {failsafe(filename), installedPath}) {
-        if (!saveAndRemoveFile(path, savedPath, removedHash, error)) {
+// Prefer the installed version if an installer left an older failsafe behind.
+// Keep that source until the backup is verified and every stale copy is gone.
+QString ModStore::saveAndRemoveLibrary(const QString &file, QString &error) {
+    const QString live = plugins_ + "/" + file;
+    QStringList paths = heldPaths(plugins_, file);
+    paths.append(live);
+    const QString source = pathAbsent(live) ? failsafe(file) : live;
+    if (source.isEmpty()) {
+        for (const QString &path : paths) {
+            if (!pathAbsent(path)) {
+                error = path + ": expected a regular library";
+                return {};
+            }
+        }
+        const Mod *mod = find(file);
+        const QString saved = savedLibraryPath(file);
+        const QString hash = hashFile(saved, error);
+        if (!mod || hash.isEmpty() || hash != mod->hash) {
+            error = saved + ": saved copy could not be verified";
+            return {};
+        }
+        return hash;
+    }
+    const QString hash = hashFile(source, error);
+    if (hash.isEmpty() || !refreshSavedLibrary(file, source, hash, error)) {
+        return {};
+    }
+    paths.removeAll(source);
+    paths.append(source);
+    for (const QString &path : paths) {
+        if (!removeLibraryFile(path, error)) {
             return {};
         }
     }
-
-    if (!removedHash.isEmpty()) {
-        return removedHash;
-    }
-    const Mod *mod = find(filename);
-    return mod ? mod->hash : QString();
+    return hash;
 }
 
 Mod *ModStore::find(const QString &file) {
@@ -110,15 +139,16 @@ Mod &ModStore::ensureMod(const QString &filename) {
 
 // Keep saved bytes current for both startup discovery and session rescans.
 // The caller decides how to report a failed backup and still observes the file.
-bool ModStore::refreshSavedLibrary(const Mod &mod,
+bool ModStore::refreshSavedLibrary(const QString &file,
                                    const QString &path,
                                    const QString &hash,
                                    QString &error) {
-    const QString savedPath = savedLibraryPath(mod.file);
-    if (mod.hash == hash && isRegularFile(savedPath)) {
-        return true;
+    const QString savedPath = savedLibraryPath(file);
+    QString ignored;
+    if (hashFile(savedPath, ignored) != hash && !copyFile(path, savedPath, hash, error)) {
+        return false;
     }
-    return copyFile(path, savedPath, hash, error);
+    return recordChecksum(savedPath, hash, error);
 }
 
 // --- state snapshots
@@ -130,12 +160,17 @@ void ModStore::loadState(StartReport &report) {
     mods_ = loaded.state.mods;
     lastFirmware_ = loaded.state.firmware;
     fresh_ = loaded.fresh;
+    stateWritable_ = loaded.writable;
     if (!loaded.error.isEmpty()) {
         report.errors << loaded.error;
     }
 }
 
 bool ModStore::saveState(QString &error) {
+    if (!stateWritable_) {
+        error = "Could not preserve the damaged state file. Restart after correcting the storage error.";
+        return false;
+    }
     SavedModState state;
     state.mods = mods_;
     state.firmware = lastFirmware_;
@@ -154,6 +189,7 @@ StartReport ModStore::start() {
     loadState(report);
 
     discoverStartupLibraries(report);
+    discoverSavedLibraries(report);
     changed_ = !lastFirmware_.isEmpty() && !firmware_.isEmpty() && lastFirmware_ != firmware_;
     restoreMissingLibraries(report);
     forgetMissingCopies();
@@ -163,7 +199,7 @@ StartReport ModStore::start() {
         lastFirmware_ = firmware_;
     }
     fresh_ = false;
-    if (!saveState(error)) {
+    if (stateWritable_ && !saveState(error)) {
         report.errors << error;
     }
     return report;
@@ -194,6 +230,42 @@ void ModStore::discoverStartupLibraries(StartReport &report) {
     }
 }
 
+// A legacy backup can acquire its own checksum while state.json is intact.
+// Without either checksum we can offer removal but cannot restore its bytes.
+void ModStore::discoverSavedLibraries(StartReport &report) {
+    const QDir saved(storage_ + "/mods");
+    for (const QString &file : saved.entryList({"*.so"}, QDir::Files | QDir::NoSymLinks)) {
+        if (!validModFilename(file) || isStockLibrary(file) || file == self_) {
+            continue;
+        }
+        Mod &mod = ensureMod(file);
+        if (mod.loaded || mod.parked) {
+            continue;
+        }
+        const QString path = saved.filePath(file);
+        const QString checksum = savedChecksum(path + ".sha256");
+        if (!mod.hash.isEmpty() && mod.hash == checksum) {
+            continue; // Activation and packaging verify bytes again before use.
+        }
+        QString error;
+        const QString hash = hashFile(path, error);
+        if (hash.isEmpty()) {
+            report.errors << error;
+        } else if (hash == checksum && mod.hash != hash) {
+            // A disable can save a newer version before its state write fails.
+            // Keep the verified version off, even across a firmware change.
+            observe(mod, path, hash);
+            mod.enabled = false;
+            mod.note = "Recovered saved copy. Turn it on to use it again.";
+        } else if (mod.hash.isEmpty()) {
+            mod.enabled = false;
+            mod.note = "Saved copy could not be verified. Reinstall the mod to use it.";
+        } else if (mod.hash == hash && !recordChecksum(path, hash, error)) {
+            report.errors << error;
+        }
+    }
+}
+
 // Record installed bytes even if the backup fails, and report that error.
 // A live file counts as loaded because Qt may visit it later in this startup.
 // A held file counts only when this process already has the library loaded.
@@ -219,7 +291,7 @@ bool ModStore::recordStartupLibrary(const QString &file, StartReport &report) {
         return false;
     }
     Mod &mod = ensureMod(file);
-    if (!refreshSavedLibrary(mod, path, hash, error)) {
+    if (!refreshSavedLibrary(mod.file, path, hash, error)) {
         report.errors << error;
     }
     observe(mod, path, hash);
@@ -256,11 +328,17 @@ void ModStore::restoreMissingLibraries(StartReport &report) {
             mod.enabled = false;
             mod.note = "Removed outside Manage Mods. Turn it on to put the kept copy back.";
             report.removedOutside << mod.file;
+        } else if (!pathAbsent(plugins_ + "/" + mod.file) ||
+                   !pathAbsent(heldPaths(plugins_, mod.file).first()) ||
+                   !pathAbsent(heldPaths(plugins_, mod.file).last())) {
+            mod.enabled = false;
+            mod.note = "Existing library could not be checked. Left in place.";
+            report.errors << mod.file + ": " + mod.note;
         } else if (copyFile(savedLibraryPath(mod.file),
                             plugins_ + "/" + mod.file,
                             mod.hash,
                             error,
-                            QFileInfo(plugins_).absolutePath())) {
+                            QFileInfo(plugins_).absolutePath(), true)) {
             mod.note = "Put back after the firmware update.";
             report.restored << mod.file;
         } else {
@@ -275,7 +353,7 @@ void ModStore::forgetMissingCopies() {
     mods_.erase(std::remove_if(mods_.begin(),
                                mods_.end(),
                                [&](const Mod &mod) {
-                                   return !mod.loaded && !mod.enabled &&
+                                   return !mod.loaded && !mod.enabled && !mod.parked &&
                                           !isRegularFile(savedLibraryPath(mod.file));
                                }),
                 mods_.end());
@@ -340,7 +418,7 @@ void ModStore::rescanLibrary(const QString &file) {
         mod = &mods_.last();
         mod->loaded = libraryIsLoaded(plugins_ + "/" + file);
     }
-    refreshSavedLibrary(*mod, path, hash, error);
+    refreshSavedLibrary(mod->file, path, hash, error);
     observe(*mod, path, hash);
     recordRescanStatus(*mod, held);
 }
@@ -374,6 +452,10 @@ void ModStore::recordRemovedLibraries(const QStringList &candidates) {
 }
 
 bool ModStore::setEnabled(const QString &filename, bool enabled, QString &error) {
+    if (!stateWritable_) {
+        error = "Correct the damaged state file and restart before changing mods.";
+        return false;
+    }
     Mod *mod = find(filename);
     if (!mod) {
         error = filename + " is not a known mod.";
@@ -398,33 +480,58 @@ bool ModStore::setEnabled(const QString &filename, bool enabled, QString &error)
 
 // Prefer the failsafe's actual bytes over an older saved copy. Copy them to
 // storage before moving the held file back. A regular installed file needs
-// no restoration. Completed copies remain if the later rename fails.
+// no restoration. Completed copies remain if publishing the held file fails.
 bool ModStore::restoreLibrary(Mod &mod, QString &error) {
     const QString installedPath = plugins_ + "/" + mod.file;
     const QString savedPath = savedLibraryPath(mod.file);
     if (isRegularFile(installedPath)) {
+        const QString hash = hashFile(installedPath, error);
+        if (hash.isEmpty() || !refreshSavedLibrary(mod.file, installedPath, hash, error)) {
+            return false;
+        }
+        observe(mod, installedPath, hash);
+        for (const QString &path : heldPaths(plugins_, mod.file)) {
+            if (!removeLibraryFile(path, error)) {
+                return false;
+            }
+        }
         return true;
+    }
+    if (!pathAbsent(installedPath)) {
+        error = installedPath + ": existing file cannot be replaced";
+        return false;
     }
 
     const QString heldPath = failsafe(mod.file);
     if (heldPath.isEmpty()) {
+        if (mod.hash.isEmpty()) {
+            error = mod.file + ": saved copy has no recorded checksum. Reinstall the mod.";
+            return false;
+        }
         return copyFile(
-            savedPath, installedPath, mod.hash, error, QFileInfo(plugins_).absolutePath());
+            savedPath, installedPath, mod.hash, error, QFileInfo(plugins_).absolutePath(), true);
     }
 
     const QString hash = hashFile(heldPath, error);
     if (hash.isEmpty()) {
         return false;
     }
-    if (hashFile(savedPath, error) != hash && !copyFile(heldPath, savedPath, hash, error)) {
+    if (!refreshSavedLibrary(mod.file, heldPath, hash, error)) {
         return false;
     }
-    if (rename(nativePath(heldPath).constData(), nativePath(installedPath).constData()) != 0) {
+    for (const QString &path : heldPaths(plugins_, mod.file)) {
+        if (path != heldPath && !removeLibraryFile(path, error)) {
+            return false;
+        }
+    }
+    if (link(nativePath(heldPath).constData(), nativePath(installedPath).constData()) != 0) {
         error = installedPath + ": " + systemError();
         return false;
     }
 
-    syncDirectory(QFileInfo(heldPath).absolutePath());
+    if (!removeLibraryFile(heldPath, error)) {
+        return false;
+    }
     syncDirectory(plugins_);
     mod.hash = hash;
     return true;
@@ -438,14 +545,47 @@ void ModStore::recordEnabledState(Mod &mod, bool enabled) {
     mod.note.clear();
 }
 
-QStringList ModStore::keptOn() const {
-    QStringList result;
+bool ModStore::keptOn(QStringList &paths, QString &error) const {
+    paths.clear();
+    QStringList verified;
     for (const auto &mod : mods_) {
-        if (mod.enabled && isRegularFile(storage_ + "/mods/" + mod.file)) {
-            result << storage_ + "/mods/" + mod.file;
+        if (mod.enabled) {
+            const QString live = plugins_ + "/" + mod.file;
+            QString installed = pathAbsent(live) ? QString() : live;
+            for (const QString &held : heldPaths(plugins_, mod.file)) {
+                if (pathAbsent(held)) {
+                    continue;
+                }
+                if (!installed.isEmpty()) {
+                    error = mod.file + ": multiple installed or failsafe files remain";
+                    return false;
+                }
+                // Prepare the package while a running mod protects startup.
+                // The shutdown hook requires it to have returned to live.
+                if (!libraryIsLoaded(live)) {
+                    error = mod.file + ": failsafe still holds an inactive library";
+                    return false;
+                }
+                installed = held;
+            }
+            if (installed.isEmpty() || hashFile(installed, error) != mod.hash) {
+                error = mod.file + ": installed library could not be verified";
+                return false;
+            }
+            const QString path = savedLibraryPath(mod.file);
+            const QString hash = hashFile(path, error);
+            if (hash.isEmpty()) {
+                return false;
+            }
+            if (hash != mod.hash) {
+                error = path + ": saved copy does not match the installed library";
+                return false;
+            }
+            verified << path;
         }
     }
-    return result;
+    paths = verified;
+    return true;
 }
 
 qint64 ModStore::librarySize(const QString &file) const {

@@ -1,5 +1,6 @@
 #include "persistence.h"
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -46,12 +47,14 @@ QJsonObject encodeMod(const Mod &mod) {
 // Bound reads to the state-file limit. Return an empty object on any read or
 // parse failure so the caller handles it through damaged-state recovery.
 QJsonObject readStateObject(QFile &file) {
-    QJsonParseError parse;
-    const QJsonDocument document = file.open(QIODevice::ReadOnly) && file.size() <= 1024 * 1024
-                                       ? QJsonDocument::fromJson(file.readAll(), &parse)
-                                       : QJsonDocument();
+    const int limit = 1024 * 1024;
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray bytes = file.read(limit + 1);
+    const bool complete = bytes.size() <= limit && file.atEnd() && file.error() == QFile::NoError;
     file.close();
-    return document.object();
+    return complete ? QJsonDocument::fromJson(bytes).object() : QJsonObject();
 }
 
 QJsonObject encodeState(const SavedModState &state) {
@@ -70,16 +73,33 @@ QJsonObject encodeState(const SavedModState &state) {
 LoadedModState loadModState(const QString &path, const QString &managerFilename) {
     LoadedModState result;
     QFile file(path);
-    if (!file.exists()) {
+    const QFileInfo entry(path);
+    if (!entry.exists() && !entry.isSymLink()) {
         result.fresh = true;
         return result;
     }
 
+    if (entry.isSymLink() || !entry.isFile()) {
+        result.error = path + ": expected a regular state file. Left in place.";
+        result.writable = false;
+        result.fresh = true;
+        return result;
+    }
     const QJsonObject root = readStateObject(file);
-    if (root.value("schema").toInt() != 1) {
-        QFile::remove(path + ".bad");
-        QFile::rename(path, path + ".bad");
-        result.error = "state.json could not be read. It was kept as state.json.bad.";
+    if (root.value("schema").toInt() != 1 || !root.value("mods").isArray()) {
+        const QString bad = path + ".bad";
+        QString destination = bad;
+        int suffix = 0;
+        while (QFileInfo(destination).exists() || QFileInfo(destination).isSymLink()) {
+            destination = bad + "." + QString::number(++suffix);
+        }
+        if (file.rename(destination)) {
+            result.error = "state.json could not be read. It was kept as " +
+                           QFileInfo(destination).fileName() + ".";
+        } else {
+            result.error = "Could not preserve damaged state.json: " + file.errorString();
+            result.writable = false;
+        }
         result.fresh = true;
         return result;
     }
@@ -92,7 +112,11 @@ LoadedModState loadModState(const QString &path, const QString &managerFilename)
 bool saveModState(const QString &path, const SavedModState &state, QString &error) {
     QSaveFile file(path);
     const QByteArray bytes = QJsonDocument(encodeState(state)).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) < 0 || !file.commit()) {
+    if (bytes.size() > 1024 * 1024) {
+        error = path + ": state exceeds 1 MiB";
+        return false;
+    }
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
         error = path + ": " + file.errorString();
         return false;
     }

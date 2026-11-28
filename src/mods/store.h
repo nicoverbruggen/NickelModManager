@@ -40,8 +40,8 @@ class ModStore {
     // start or rescan, which can append or reorder entries.
     const QVector<Mod> &mods() const { return mods_; }
 
-    // keptOn returns paths to existing saved copies selected for the next start.
-    QStringList keptOn() const;
+    // keptOn verifies every enabled saved copy. On failure paths stays empty.
+    bool keptOn(QStringList &paths, QString &error) const;
 
     // pendingChanges counts differences between enabled and the loaded baseline.
     int pendingChanges() const;
@@ -63,6 +63,7 @@ class ModStore {
 
     QStringList candidateLibraries() const;
     QString savedLibraryPath(const QString &filename) const;
+    void discoverSavedLibraries(StartReport &report);
     void discoverStartupLibraries(StartReport &report);
     bool recordStartupLibrary(const QString &file, StartReport &report);
     void restoreMissingLibraries(StartReport &report);
@@ -73,7 +74,7 @@ class ModStore {
     bool saveState(QString &error);
     Mod *find(const QString &file);
     Mod &ensureMod(const QString &filename);
-    bool refreshSavedLibrary(const Mod &mod, const QString &path, const QString &hash,
+    bool refreshSavedLibrary(const QString &file, const QString &path, const QString &hash,
                              QString &error);
     bool recordStartupStatus(Mod &mod, bool parked, StartReport &report);
     void recordRescanStatus(Mod &mod, bool held);
@@ -81,6 +82,7 @@ class ModStore {
     bool putBack_;
     // No state.json existed: the mods found now were installed earlier.
     bool fresh_ = false;
+    bool stateWritable_ = true; // Damaged state must be preserved before replacement.
     QVector<Mod> mods_;
     // The firmware identity differs from the one saved by the last start.
     bool changed_ = false;

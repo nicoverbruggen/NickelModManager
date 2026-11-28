@@ -13,11 +13,13 @@ struct SavedModState {
 struct LoadedModState {
     SavedModState state;
     bool fresh = false; // Missing or damaged state requires initial discovery.
+    bool writable = true; // False when the damaged state could not be preserved.
     QString error;
 };
 
 // loadModState reads and validates saved state. Exclude stock libraries and the manager.
-// Missing state is normal; damaged state is kept as .bad and reported in error.
+// Missing state is normal. Damaged files are preserved with a .bad suffix
+// and a number if necessary. A preservation failure clears writable.
 // Neither case decides which installed mods should be enabled.
 LoadedModState loadModState(const QString &path, const QString &managerFilename);
 

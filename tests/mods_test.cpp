@@ -245,6 +245,97 @@ void dates() {
     CHECK(find(later, "libnew.so")->built == 1710000000 && find(later, "libnew.so")->added > 1710000000);
 }
 
+void legacyAndRecoveredBackup() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString digest = device.storage() + "/mods/" + file + ".sha256";
+    device.write(live, "original");
+    auto store = device.store();
+    store.start();
+    QString error;
+    CHECK(store.setEnabled(file, false, error));
+    CHECK(QFile::remove(digest)); // v0.3 stored the digest only in state.json.
+    auto legacy = device.store();
+    CHECK(legacy.start().errors.isEmpty());
+    CHECK(legacy.setEnabled(file, true, error) && device.read(live) == "original");
+    CHECK(legacy.setEnabled(file, false, error));
+    CHECK(QFile::exists(digest));
+    device.write(device.storage() + "/state.json", "{");
+    auto recovered = device.store();
+    CHECK(!recovered.start().errors.isEmpty());
+    CHECK(recovered.setEnabled(file, true, error) && device.read(live) == "original");
+}
+
+void interruptedStateSaveAfterDisable() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString state = device.storage() + "/state.json";
+    device.write(live, "old");
+    auto store = device.store();
+    store.start();
+    const QByteArray oldState = device.read(state);
+    device.write(live, "new");
+    QString error;
+    CHECK(store.setEnabled(file, false, error));
+    device.write(state, oldState);
+    auto updated = device.store("rev-2");
+    CHECK(updated.start().restored.isEmpty());
+    CHECK(!device.live(file) && find(updated, file) && !find(updated, file)->enabled);
+    CHECK(updated.setEnabled(file, true, error) && device.read(live) == "new");
+}
+
+void cannotPreserveState() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString state = device.storage() + "/state.json";
+    CHECK(QDir().mkpath(state));
+    device.write(live, "installed");
+    auto store = device.store();
+    CHECK(!store.start().errors.isEmpty());
+    QString error;
+    CHECK(!store.setEnabled(file, false, error) && device.live(file));
+    store.rescan();
+    CHECK(QFileInfo(state).isDir());
+}
+
+void interruptedDisableKeepsAuthoritativeCopy() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString held = live + ".failsafe";
+    const QString blocked = device.root.path() + "/" + file + ".failsafe";
+    device.write(live, "installed");
+    auto store = device.store();
+    store.start();
+    device.write(held, "old");
+    CHECK(QDir().mkdir(blocked));
+    QString error;
+    CHECK(!store.setEnabled(file, false, error));
+    CHECK(!QFile::exists(held) && device.read(live) == "installed");
+    CHECK(find(store, file)->enabled);
+    CHECK(QDir().rmdir(blocked));
+    CHECK(store.setEnabled(file, false, error) && !device.live(file));
+}
+
+void existingUnmanageableFileSurvivesUpdate() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    device.write(live, "before update");
+    device.store("rev-1").start();
+    QFile large(live);
+    CHECK(large.open(QIODevice::WriteOnly));
+    CHECK(large.resize(33 * 1024 * 1024));
+    large.close();
+    auto updated = device.store("rev-2");
+    const auto report = updated.start();
+    CHECK(!report.errors.isEmpty() && report.restored.isEmpty());
+    CHECK(QFileInfo(live).size() == 33 * 1024 * 1024);
+}
+
 void refusesChangedCopiesAndDamagedState() {
     Device device;
     device.write(device.plugins() + "/libnm.so", "menu");
@@ -280,6 +371,11 @@ int main() {
     rescan();
     dates();
     refusesChangedCopiesAndDamagedState();
+    existingUnmanageableFileSurvivesUpdate();
+    interruptedStateSaveAfterDisable();
+    cannotPreserveState();
+    legacyAndRecoveredBackup();
+    interruptedDisableKeepsAuthoritativeCopy();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("All store checks passed.");
     return 0;

@@ -61,10 +61,10 @@ At every start NickelModManager lists the `*.so` files in the folder its own lib
 
 Mods carry no version. Each row shows the build date, the size and the file name instead, such as "12 Jun 2026 · 412 KB · libnm.so". The size comes from the installed library, or from the held or saved copy when the mod is off. The build date is the library's modification time. Kobo's package step keeps file times from the archive, so it is when the author built the package, close to a release date; NickelModManager keeps it on every copy. NickelModManager also records an install date: when it first saw those bytes, which covers updates too. The list does not show it. Mods that were already there at NickelModManager's first start have no install date.
 
-NickelModManager copies each mod to `.adds/nickel-mod-manager/mods/` when it first sees the mod, and again when the bytes change, for example after the mod's own installer updated it. `state.json` next to that folder records, per file, the SHA-256, whether the mod is on and both dates. It also records the firmware identity from the last start.
+NickelModManager copies each mod to `.adds/nickel-mod-manager/mods/` when it first sees the mod, and again when the bytes change, for example after the mod's own installer updated it. `state.json` next to that folder records, per file, the SHA-256, whether the mod is on and both dates. It also records the firmware identity from the last start. Each verified saved library has a separate SHA-256 file beside it. On upgrade, intact state supplies the checksum for a legacy backup. If state is lost, startup lists saved libraries as disabled and checks their independent digests before use. A legacy copy with neither digest can be removed or replaced by reinstalling the mod.
 
 - **Turn off.** NickelModManager checks that the copy holds the same bytes as the library, then deletes the library from the plugin folder and from NickelHook's failsafe, described below. The running Nickel keeps the library it already loaded.
-- **Turn on.** NickelModManager copies the kept file back through a temporary file one folder up, then renames it into place. Qt 6 loads any file in a plugin folder, so a half-written copy must never sit there. It refuses a copy whose hash differs from the recorded one.
+- **Turn on.** NickelModManager copies the kept file back through a temporary file one folder up, then links it into an empty destination. Qt 6 loads any file in a plugin folder, so a half-written copy must never sit there. It refuses a copy whose hash differs from the recorded one.
 - **Restart.** While a change waits, the footer shows Restart to apply and the number of changes. The button shows "Restarting now…", waits half a second so e-ink can draw it, then runs `/sbin/reboot`.
 
 Opening the manager reads the plugin folder and NickelHook's failsafe again, so changes made while Nickel runs show up. A library that appears during the session loads at the next start. The check for a firmware update runs only when Nickel starts.
@@ -78,8 +78,8 @@ While a NickelHook mod starts, its failsafe moves the mod's library out of the w
 NickelModManager looks in both places:
 
 - If this Nickel process has the library loaded, NickelHook is at work in this start, and the mod counts as on.
-- Otherwise NickelHook parked it. The row moves to the Failed to load section. Turning it on asks for confirmation first, then renames the held library back into the plugin folder. It loads at the next start.
-- Turning a mod off removes the held file first and the library second, so a failsafe that restores the library later finds nothing to restore.
+- Otherwise NickelHook parked it. The row moves to the Failed to load section. Turning it on asks for confirmation first, then restores the held library to the plugin folder. It loads at the next start.
+- Turning a mod off verifies the live library when present, otherwise the held library. It saves that version and removes both failsafe paths. The verified source is removed last.
 
 The pages are styled after Nickel's settings pages, such as Device information, without copying them. The header has a Back arrow, the page title large and centred in Nickel's serif font, and a line below. Section labels are small uppercase text in Nickel's sans-serif font, with a line below. Rows use the serif and are separated by lines. Text and lines are black, because grey looks lighter than Nickel's own UI; size and weight set secondary text apart. Grey only fills the card and marks pressed or disabled controls. Labels and lines run from edge to edge; text keeps a 36-unit inset at 300 ppi.
 

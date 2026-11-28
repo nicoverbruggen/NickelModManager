@@ -74,6 +74,10 @@ void readingDoesNotDiscoverOrChangeLibraries() {
     CHECK(!damaged.error.isEmpty() && damaged.fresh && damaged.state.mods.isEmpty());
     CHECK(!QFile::exists(path) && read(path + ".bad") == "{");
     CHECK(read(library) == "installed library");
+    write(path, "[");
+    const auto repeated = NickelModManager::loadModState(path, managerFilename);
+    CHECK(repeated.writable && !repeated.error.isEmpty());
+    CHECK(read(path + ".bad") == "{" && read(path + ".bad.1") == "[");
 }
 
 void untrustedEntriesCannotBecomePaths() {
@@ -92,6 +96,15 @@ void untrustedEntriesCannotBecomePaths() {
     }
 }
 
+void malformedModListIsReported() {
+    QTemporaryDir directory;
+    const QString path = directory.path() + "/state.json";
+    write(path, R"({"schema":1,"mods":"damaged"})");
+    const auto loaded = NickelModManager::loadModState(path, managerFilename);
+    CHECK(loaded.fresh && !loaded.error.isEmpty());
+    CHECK(QFile::exists(path + ".bad"));
+}
+
 void failedWriteLeavesExistingDestination() {
     QTemporaryDir directory;
     const QString path = directory.path() + "/state.json";
@@ -108,6 +121,7 @@ int main() {
     readingDoesNotDiscoverOrChangeLibraries();
     untrustedEntriesCannotBecomePaths();
     failedWriteLeavesExistingDestination();
+    malformedModListIsReported();
     if (failures) {
         return 1;
     }

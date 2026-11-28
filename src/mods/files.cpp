@@ -67,7 +67,7 @@ namespace {
 // Validate the opened descriptor, not a prior filename lookup. Both hashing
 // and copying refuse symlinks and files larger than the library size limit.
 int openRegularFile(const QString &path, struct stat &metadata, QString &error) {
-    const int descriptor = open(nativePath(path).constData(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    const int descriptor = open(nativePath(path).constData(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (descriptor < 0) {
         error = path + ": " + systemError();
         return -1;
@@ -144,10 +144,21 @@ bool publishCopy(const QString &source,
                  const QString &target,
                  const QString &actualHash,
                  const QString &expectedHash,
+                 bool onlyIfAbsent,
                  QString &error) {
     if (actualHash != expectedHash) {
         error = source + " changed: it no longer matches the recorded copy";
         return false;
+    }
+    // When restoring a plugin, an installer may have populated the path
+    // while we copied. Publish only if the path is still absent.
+    if (onlyIfAbsent) {
+        if (link(nativePath(part).constData(), nativePath(target).constData()) != 0) {
+            error = target + ": " + systemError();
+            return false;
+        }
+        unlink(nativePath(part).constData());
+        return true;
     }
     if (rename(nativePath(part).constData(), nativePath(target).constData()) != 0) {
         error = target + ": " + systemError();
@@ -184,7 +195,8 @@ bool copyFile(const QString &source,
               const QString &target,
               const QString &expected,
               QString &error,
-              const QString &scratch) {
+              const QString &scratch,
+              bool onlyIfAbsent) {
     struct stat metadata;
     const int input = openRegularFile(source, metadata, error);
     if (input < 0) {
@@ -217,7 +229,7 @@ bool copyFile(const QString &source,
     }
     if (complete) {
         complete = publishCopy(
-            source, part, target, QString::fromLatin1(digest.result().toHex()), expected, error);
+            source, part, target, QString::fromLatin1(digest.result().toHex()), expected, onlyIfAbsent, error);
     }
     if (!complete) {
         unlink(nativePath(part).constData());

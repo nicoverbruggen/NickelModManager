@@ -20,12 +20,14 @@ bool libraryIsLoaded(const QString &path);
 QString hashFile(const QString &path, QString &error);
 
 // copyFile copies through a temporary file in scratch, or the target's folder
-// if scratch is empty, then renames it into place after checking expected.
+// if scratch is empty. It verifies expected before publishing. onlyIfAbsent
+// publishes using a hard link and refuses to replace an existing target.
 // Returns false with error set on failure. Qt6 loads every file in a plugin
 // folder, so scratch must be outside that folder and on the same filesystem.
 bool copyFile(const QString &source,
               const QString &target,
               const QString &expected,
               QString &error,
-              const QString &scratch = QString());
+              const QString &scratch = QString(),
+              bool onlyIfAbsent = false);
 } // namespace NickelModManager
