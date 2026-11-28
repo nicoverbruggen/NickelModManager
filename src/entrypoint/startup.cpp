@@ -80,18 +80,20 @@ void startModManager() {
     static NickelModManager::ModStore store(QFileInfo(self).absolutePath(), storage,
                                             QFileInfo(self).fileName(), firmware,
                                             QT_VERSION >= QT_VERSION_CHECK(6, 0, 0));
-    NickelModManager::startController(&store, self, storage, [] {
+    NickelModManager::startController(&store, self, storage, [](std::function<void()> onConfirmed) {
         if (!lifecycle.armed()) {
+            onConfirmed();
             return;
         }
         // Keep startup protected until Nickel has reached Home and stayed
         // responsive for three seconds. A crash or early exit leaves it parked.
-        later(qApp, 3000, [] {
+        later(qApp, 3000, [onConfirmed] {
             QString failure;
             if (!lifecycle.confirm(failure)) {
                 syslog(LOG_ERR, "NickelModManager: startup failsafe: %s", qPrintable(failure));
             } else {
                 syslog(LOG_INFO, "NickelModManager: startup confirmed");
+                onConfirmed();
             }
         });
     });

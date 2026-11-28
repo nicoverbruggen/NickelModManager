@@ -557,6 +557,34 @@ void loadedBootstrapMovedOutsidePlugins() {
     CHECK(find(upgraded, file) && find(upgraded, file)->loaded && find(upgraded, file)->enabled);
 }
 
+void rescanPrunesRedundantSelections() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    device.write(live, "v1");
+    {
+        auto first = device.store();
+        first.start();
+        QString error;
+        CHECK(first.setEnabled(file, false, error));
+    }
+    auto store = device.store();
+    store.start();
+    CHECK(!find(store, file)->enabled && !find(store, file)->loaded && store.pendingChanges() == 0);
+
+    // Stage enabling the mod, then an external installer puts it back and removes it.
+    store.selectEnabled(file, true);
+    CHECK(store.pendingChanges() == 1);
+    device.write(live, "v1");
+    store.rescan();
+    // External install satisfied the staged selection; removing it again must not
+    // resurrect the stale staged selection.
+    CHECK(QFile::remove(live));
+    store.rescan();
+    CHECK(!store.selectedEnabled(*find(store, file)));
+    CHECK(store.pendingChanges() == 0);
+}
+
 void refusesChangedCopiesAndDamagedState() {
     Device device;
     device.write(device.plugins() + "/libnm.so", "menu");
@@ -608,6 +636,7 @@ int main() {
     orphanedLegacyBackupStaysInactive();
     interruptedDisableKeepsAuthoritativeCopy();
     loadedBootstrapMovedOutsidePlugins();
+    rescanPrunesRedundantSelections();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("All store checks passed.");
     return 0;

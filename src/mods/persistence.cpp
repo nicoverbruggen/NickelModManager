@@ -111,6 +111,7 @@ LoadedModState loadModState(const QString &path, const QString &managerFilename)
 
 bool saveModState(const QString &path, const SavedModState &state, QString &error) {
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     const QByteArray bytes = QJsonDocument(encodeState(state)).toJson();
     if (bytes.size() > 1024 * 1024) {
         error = path + ": state exceeds 1 MiB";

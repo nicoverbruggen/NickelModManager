@@ -42,6 +42,7 @@ bool recordChecksum(const QString &library, const QString &hash, QString &error)
         return true;
     }
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     const QByteArray digest = hash.toLatin1();
     if (!file.open(QIODevice::WriteOnly) || file.write(digest) != digest.size() || !file.commit()) {
         error = path + ": " + file.errorString();
@@ -406,6 +407,10 @@ void ModStore::rescan() {
         rescanLibrary(filename);
     }
     recordRemovedLibraries(candidates);
+    for (auto it = selections_.begin(); it != selections_.end();) {
+        const Mod *mod = find(it.key());
+        it = (!mod || mod->enabled == it.value()) ? selections_.erase(it) : ++it;
+    }
     sortMods();
 
     QString error;

@@ -48,15 +48,14 @@ QString fileSize(qint64 bytes) {
 class Controller final : public QObject {
   public:
     Controller(NickelModManager::ModStore *store,
-               const QString &self, const QString &storage, std::function<void()> homeReady)
+               const QString &self, const QString &storage,
+               std::function<void(std::function<void()>)> homeReady)
         : QObject(qApp), store_(store), self_(self),
           adds_(QFileInfo(storage).absolutePath()), storage_(storage),
           homeReady_(std::move(homeReady)) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         // Only a full update on 5.x and 6.x needs the shutdown hook.
         hook_.reset(new NickelModManager::UpdateHook(QString(), storage, self));
-#else
-        Q_UNUSED(storage);
 #endif
         QString policyError;
         policy_ = loadUpdatePolicy(storage_, policyError);
@@ -88,6 +87,8 @@ class Controller final : public QObject {
     // but the row stays under Failed to load until the next start.
     QSet<QString> retrying_;
     bool storeStarted_ = false;
+    bool startupConfirmed_ = false;
+    bool hookRefreshPending_ = false;
     bool restarting_ = false;
     QHash<QString, SettingValue> settingsAtStart_;
     QSet<QString> pendingSettings_;
@@ -95,7 +96,7 @@ class Controller final : public QObject {
     QString adds_;
     QString storage_;
     UpdatePolicy policy_ = UpdatePolicy::Stock;
-    std::function<void()> homeReady_;
+    std::function<void(std::function<void()>)> homeReady_;
     // WA_DeleteOnClose destroys the dialog. QPointer clears the reference
     // automatically so a later opening cannot reuse a deleted window.
     QPointer<NickelModManager::ui::Manager> manager_;
@@ -297,6 +298,14 @@ class Controller final : public QObject {
             manager_->showNotice("Mod not forgotten", error.left(512));
         } else {
             retrying_.remove(file);
+            const QString prefix = file + "/";
+            for (auto it = pendingSettings_.begin(); it != pendingSettings_.end();) {
+                it = it->startsWith(prefix) ? pendingSettings_.erase(it) : ++it;
+            }
+            for (auto it = settingsAtStart_.begin(); it != settingsAtStart_.end();) {
+                it = it.key().startsWith(prefix) ? settingsAtStart_.erase(it) : ++it;
+            }
+            manager_->setPendingSettings(pendingSettings_.size());
             syslog(LOG_INFO, "NickelModManager: forgot %s", qPrintable(file));
         }
         refreshHook();
@@ -331,7 +340,7 @@ class Controller final : public QObject {
     // Rebuilds the restore package after a change, and puts back the
     // shutdown entries that a full firmware update removed.
     void refreshHook() {
-        if (!hook_ || !hook_->enabled()) {
+        if (!hook_ || !hook_->enabled() || !startupConfirmed_) {
             showRestore();
             return;
         }
@@ -390,6 +399,7 @@ class Controller final : public QObject {
                 notice->close();
             }
             if (manager_) {
+                manager_->setRows(rows(), store_->pendingChanges());
                 manager_->showNotice("Restart failed",
                                      "Turn the eReader off and on again to apply the changes.");
             }
@@ -398,18 +408,29 @@ class Controller final : public QObject {
     void reachedHome(QWidget *main) {
         // Nickel integration reports Home once per process, after More is visible.
         syslog(LOG_INFO, "NickelModManager: Home is up");
-        homeReady_();
         ensureStoreStarted();
         const auto support = initializeUpdatePolicy(policy_);
         if (!support.supported) {
             syslog(LOG_INFO, "NickelModManager: update policies unavailable: %s", qPrintable(support.reason));
         }
-        // Not during start-up: the package takes a moment to compress, and
-        // rescanning here picks up mods whose startup bootstrap just finished.
-        NickelModManager::later(this, 3000, [this] {
-            store_->rescan();
-            refreshHook();
+        homeReady_([this] {
+            startupConfirmed_ = true;
+            if (hookRefreshPending_) {
+                hookRefreshPending_ = false;
+                store_->rescan();
+                refreshHook();
+            }
         });
+        if (startupConfirmed_) {
+            // Not during start-up: the package takes a moment to compress, and
+            // rescanning here picks up mods whose startup bootstrap just finished.
+            NickelModManager::later(this, 3000, [this] {
+                store_->rescan();
+                refreshHook();
+            });
+        } else {
+            hookRefreshPending_ = true;
+        }
         // Nickel's own start-up dialogs come first.
         QPointer<QWidget> window(main);
         NickelModManager::later(this, 2000, [this, window] {
@@ -444,7 +465,7 @@ class Controller final : public QObject {
 } // namespace
 
 void startController(ModStore *store, const QString &self,
-                     const QString &storage, std::function<void()> homeReady) {
+                     const QString &storage, std::function<void(std::function<void()>)> homeReady) {
     new Controller(store, self, storage, std::move(homeReady));
 }
 } // namespace NickelModManager
