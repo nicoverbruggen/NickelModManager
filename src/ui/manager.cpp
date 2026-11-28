@@ -558,7 +558,8 @@ QWidget *Manager::buildFooter() {
     restart_->setKind(ButtonKind::Primary);
     restart_->setGlyph(Icon::Restart, px(26));
     restart_->setMinimumHeight(px(104));
-    connect(restart_, &QPushButton::clicked, this, [this] { confirmRestart(); });
+    // Finish dispatching the footer tap before entering the modal event loop.
+    connect(restart_, &QPushButton::clicked, this, [this] { confirmRestart(); }, Qt::QueuedConnection);
     foot->addWidget(restart_);
     foot->addStretch(1);
     return footer;
