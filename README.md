@@ -28,7 +28,7 @@ Download the package for your firmware from the [latest release](https://github.
 
 Copy the package to `.kobo/` on the eReader, safely eject it and disconnect USB. Let the device finish installing. Use the package name as downloaded.
 
-Tap **More** > **Manage Mods** to change which mods load at the next start. Mods are listed as enabled or disabled. A mod that failed to load has its own section, and turning it on again asks for confirmation first. NickelModManager itself cannot be turned off from this screen; its card at the top shows its version and details.
+Tap **More** > **Manage Mods** to change which mods load at the next start. Mods are listed as enabled or disabled. A mod that failed to load has its own section, and turning it on again asks for confirmation first. NickelModManager itself cannot be turned off from this screen; its card at the top shows its update policy and restoration status, and opens its Settings and About tabs.
 
 To permanently remove a disabled mod from Manage Mods, tap its trash icon, hold its row or select **Permanently remove mod** from its About tab. Then confirm **Permanently remove**. This deletes the manager's saved copy and any parked startup copies. A failed mod can be removed without retrying it. The mod's own settings stay. If you just turned the mod off, restart first. To use the mod again, reinstall it.
 
@@ -42,7 +42,7 @@ Ordinary NickelHook-based mods need no changes to work with the manager. Each mo
 
 On supported firmware, the manager’s Settings page offers Stock, Always ask and No updates. A manual update check allows one prompt under No updates. The policy applies during normal use; manual packages, system restores and recovery stay unchanged. See [supported versions and validation](DEVELOPER.md#update-policies).
 
-On firmware 5.18 and 6.0, **Restore after firmware updates** is on by default. NickelModManager keeps a reinstall package on user storage and queues it as the device reboots into recovery for a full update. Kobo's updater installs that package before Nickel starts on the new firmware. The manager and enabled mod libraries are reinstalled; disabled mods stay off. Reinstalling a mod does not guarantee it will work with the new firmware.
+On firmware 5.18 and 6.0, **Restore mods after system updates** is on by default. NickelModManager keeps a reinstall package on user storage and queues it as the device reboots into recovery for a full update. Kobo's updater installs that package before Nickel starts on the new firmware. The manager and enabled mod libraries are reinstalled; disabled mods stay off. Reinstalling a mod does not guarantee it will work with the new firmware.
 
 Open the manager's Settings page to change this setting. Turning it off skips the automatic reinstall. If you reinstall the manager yourself after a firmware change, it can still put previously enabled mods back. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
 
@@ -60,4 +60,4 @@ See [DEVELOPER.md](DEVELOPER.md) for builds, source layout, tests, recovery beha
 
 ## Licence
 
-NickelModManager uses the [MIT licence](LICENSE). Its Lucide icons retain their [ISC and MIT notice](src/ui/icons/LICENSE).
+NickelModManager uses the [MIT licence](LICENSE). Its Lucide and Phosphor icons retain their [ISC and MIT notice](src/ui/icons/LICENSE).

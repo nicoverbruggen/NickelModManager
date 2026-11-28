@@ -35,7 +35,7 @@ C++ code uses the `NickelModManager` namespace.
 - `src/controller.*` connects the store and restore hook to the manager dialog, and starts the store once Home is up.
 - `src/nickel.*` detects Home and inserts Manage Mods into Nickel's More menu.
 - `src/mods/` owns the mod model, optional metadata, installed libraries, saved copies and state persistence. Persistence reads and writes snapshots; it does not manage libraries.
-- `src/updates/` owns the shutdown hook, restore package and tar/gzip encoding.
+- `src/updates/` owns the shutdown hook, restore package, tar/gzip encoding and firmware update policies.
 - `src/ui/` owns the manager dialog, controls, pagination, notices, menu row and icon paths. `icons/phosphor/` keeps the Phosphor regular references, checksums and licence.
 - `tests/` holds C++ tests. CTest runs them; `BUILD_TESTING=OFF` excludes them from the build.
 - `tools/` holds the shell build wrapper and its container commands. `cmake/` holds byte embedding.
@@ -104,15 +104,13 @@ The first card opens NickelModManager’s Settings and About tabs. Settings cont
 
 The mod list groups entries by their state in this process: Enabled mods, Disabled mods and Failed to load. Each compact row shows the name and verified version, a manifest description when available, a circular settings or info button and the enable switch. A mod without descriptive metadata retains the build date, size and filename. A tap on the row or circular button opens its Settings/About page. Long press opens the single permanent-removal confirmation. The switch stages the desired library state. Turning on a mod that failed to load still requires confirmation. The list uses pages rather than scrolling. Rows use a single shared divider; About dividers use lighter grey. Tabs keep their filled selection without outside outlines. Grey section headers use a shared 64-pixel design height and vertically centered captions in the list, manager pages and mod settings.
 
-The About rows show "Label:" on the left and the value on the right, as Device information does. The System updates section follows the last detail row. On 600-pixel-wide Kobo Touch screens the controls use the 167 ppi scale. The setting's title and explanation have a 12-unit gap at 300 ppi. The explanation uses escaped rich text with 125% line height, while other labels remain plain text.
-
 The restart footer counts mod changes and saved settings that require a restart separately. `src/mods/settings.*` reads the manifest and edits config independently of the installed-library store. It preserves unrelated content and first-key semantics, refuses linked or missing files and reports stale snapshots as conflicts. The settings page stages edits until Save changes. Its footer separates unsaved changes and actions from the settings with a single top divider. It never writes while browsing. `apply=restart` is the manifest default and can be overridden per setting; `apply=live` means the mod handles live config reads. See [the manifest contract](docs/mod-manifest.md).
 
 The manager uses the UI library in `src/ui/`: `Header` with Back, `PagedList`, `Toggle`, `ActionButton`, `choose()`, `MenuEntry` and the Phosphor regular outline icons, pinned to the same assets as Kobalt. The Manage Mods entry in Nickel’s More menu uses the original Lucide blocks icon. It builds a page before it shows it, turns one tap into one rebuild, keeps the footer height fixed when a change starts or stops waiting, and builds a new window each time it opens. Each of these avoids a redraw on e-ink. `src/ui/fonts.cpp` selects Rakuten Serif and Rakuten Sans on newer Kobo firmware, or Georgia and Avenir Next on older firmware. The Nickel integration passes the stock Help label's font when opening the manager. When that font is Bariol, titles, rows and secondary text all use Bariol to match Tolino. This native font hint matters because Tolino ships Rakuten fonts too. Otherwise the manager uses the selected sans-serif for titles, rows, section labels, notes and buttons. If neither known family is available, selection falls back to Nickel's `DefaultSerif` and `DefaultSansSerif` aliases. Hidden symbol visibility keeps this library's classes apart from those of other mods in the same process.
 
-The About rows show “Label:” on the left and the value on the right, as Device information does. Update policies and restoration occupy the Settings tab. The manager and mod details use the same tab height. Mod settings keep sections together when they fit on one page. The save footer appears only while edits are pending.
+The About rows show “Label:” on the left and the value on the right, as Device information does. Update policies and restoration occupy the Settings tab. On 600-pixel-wide Kobo Touch screens the controls use the 167 ppi scale. The manager and mod details use the same tab height. Mod settings keep sections together when they fit on one page. The save footer appears only while edits are pending.
 
-A disabled mod can be removed from its About tab or by holding its row. Both paths use the same confirmation.
+A disabled mod can be removed via its row trash icon, from its About tab or by holding its row. All three paths use the same confirmation.
 
 ## Firmware updates
 

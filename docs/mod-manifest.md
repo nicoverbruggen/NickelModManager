@@ -4,7 +4,7 @@
 
 ## Implementation status
 
-The native manager reads version metadata, names, descriptions and creators. It edits the boolean settings described below and evaluates software-family conditions. The declaration must match the observed library hash. These features are under development and need release validation before publication.
+The native manager reads version metadata, names, descriptions and creators. It edits the boolean settings described below and evaluates software-family conditions. The declaration must match the observed library hash.
 
 ## Location and syntax
 
@@ -109,7 +109,7 @@ There is no `when.qt` field. It would repeat a choice already made when packagin
 
 Hidden settings are not deleted, reset, normalized or written when saving another setting. Do not treat hidden settings as false. Saving requires a fresh check that the selected setting is still applicable. Unchanged config content, including values for other operating systems, remains intact.
 
-These conditions control availability. They do not prove that the mod supports a firmware build. They do not run scripts, inspect arbitrary paths or provide a general expression language. Conditions between settings, such as disabling individual tiles when their entire row is hidden, need a separate declarative contract before native implementation. The prototype currently demonstrates those relationships directly.
+These conditions control availability. They do not prove that the mod supports a firmware build. They do not run scripts, inspect arbitrary paths or provide a general expression language. Conditions between settings, such as disabling individual tiles when their entire row is hidden, need a separate declarative contract before native implementation.
 
 ## Software-family detection
 

@@ -1,34 +1,16 @@
 # Changelog
 
-## v0.5 (unreleased)
+## v0.5
 
-- Defer mod library changes until Restart to apply. Toggling back cancels the change.
-- Make tabs taller, show mod settings actions only while editing, and clarify the No updates policy.
-- Add permanent removal to disabled mods’ About tabs and center the empty list message.
-- Restore the original Manage Mods icon in Nickel’s More menu.
-- Keep radio indicators transparent during row presses and match restoration text spacing to update policy rows.
-- Use plain divided action footers and lighter internal modal dividers, while keeping black modal outlines.
-- Fit manager settings on one page, separate unsaved changes, and remove doubled row and tab borders.
-- Give grey section headers a consistent height and vertically centered text.
-- Use Kobalt’s Phosphor regular icons, grey section headers and borders on tappable rows.
-- Show compact mod metadata with circular settings and info buttons. Open manifest settings from a row or button.
-- Edit declared boolean settings with Kobo/Tolino conditions, conflict detection and preserved config content. Count saved settings that require a restart in the restart footer.
-- Add Settings and About tabs for Mod Manager, with icons for update policies and mod restoration.
-- Add Stock, Always ask and No updates policies. Check Nickel’s update interfaces on startup and keep Stock behavior if they do not match.
-- Show Kobo or Tolino software on the manager's About page, defaulting to Kobo when detection is unavailable.
-- Document the manifest format and OS-specific settings declarations.
-- Press and hold a mod row to permanently remove a disabled mod's saved copy while keeping its settings, with one confirmation.
-- Use Kobalt-style interface fonts, pressed feedback and full-width popup actions.
-- Show a bold empty-state title and the correct installation package name for each firmware.
-- Show versions from optional `mod.manifest` metadata when it matches the mod library.
-
-## v0.4
-
-- Added removal of inactive mods, including mods held by a startup failsafe.
-- Fixed backup verification, recovery of disabled mods after saved state is lost, and handling of duplicate failsafe copies.
-- Check the selected libraries before queuing a firmware restore. Restore archives support long library names and compressed packages over 32 MiB.
-- Fixed manager uninstall when unrelated files remain in the restore directory.
-- Fixed clipped details on the Kobo Touch and the package filename shown on firmware 4.x.
+- Added staged mod toggling: switching mods on or off is kept in memory until you choose **Restart to apply**, and toggling a mod back cancels the pending change.
+- Added optional `mod.manifest` support to show mod versions and edit declared boolean settings (with Kobo/Tolino conditions, conflict detection and restart tracking) directly from Manage Mods.
+- Added firmware update policies (**Stock**, **Always ask** and **No updates**) in the manager's Settings tab, with startup verification of Nickel's update interfaces.
+- Added permanent removal of inactive and failed-to-load mods (via the trash icon, press-and-hold on a row, or the mod's About tab), deleting saved and parked copies while keeping the mod's settings.
+- Refreshed the manager UI with **Settings** and **About** tabs, Phosphor icons, compact mod metadata, Kobo/Tolino software detection, About page pagination, 167 ppi scaling for Kobo Touch, and the right package name (`KoboRoot.tgz` vs `Kobo.tgz`) in the empty-list prompt.
+- Deferred mod discovery until Home is up and recognized already-loaded libraries whose startup bootstrap temporarily moves their file outside `imageformats/`.
+- Recognized `NickelADB` (`libnickeladb.so`) in the built-in mod name table.
+- Hardened backup verification, damaged-state recovery, duplicate failsafe handling, and manager uninstall when unrelated files remain in the restore directory.
+- Hardened Qt6 firmware restoration: streaming gzip archives with long-name support and packages over 32 MiB, `manifest.sha256` binding, and live/saved mod checks in the shutdown hook.
 
 ## v0.3
 
