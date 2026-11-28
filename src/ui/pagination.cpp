@@ -100,10 +100,10 @@ int PagedList::anchorPage() const {
     }
     return -1;
 }
-void PagedList::addWidget(QWidget *row) {
+void PagedList::addWidget(QWidget *row, bool keepWithNext) {
     row->setParent(content_);
     row->hide();
-    items_.append({row});
+    items_.append({row, keepWithNext});
 }
 void PagedList::setPage(int page) {
     if (pages_.isEmpty()) {
@@ -113,6 +113,9 @@ void PagedList::setPage(int page) {
     const int bounded = anchored >= 0 ? anchored : qBound(0, page, qMax(0, int(pages_.size()) - 1));
     page_ = bounded;
     place();
+}
+void PagedList::refresh() {
+    paginate();
 }
 void PagedList::resizeEvent(QResizeEvent *) {
     paginate();
@@ -149,6 +152,10 @@ void PagedList::paginate() {
             int used = 0;
             while (index < items_.size() &&
                    (index == start || used + heights[index] <= available)) {
+                if (index > start && items_[index].keepWithNext && index + 1 < heights.size() &&
+                    used + heights[index] + heights[index + 1] > available) {
+                    break;
+                }
                 used += heights[index];
                 ++index;
             }

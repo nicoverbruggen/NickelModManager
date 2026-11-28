@@ -58,9 +58,14 @@ class Controller final : public QObject {
         // The Elipsa 2E has a 1404-pixel short edge. Nickel can start with the
         // screen in landscape before switching to portrait, so use both axes.
         const auto *screen = QApplication::primaryScreen();
-        density_ = screen && qMin(screen->size().width(), screen->size().height()) == 1404
-                       ? 227
-                       : 300;
+        if (screen) {
+            const int shortEdge = qMin(screen->size().width(), screen->size().height());
+            if (shortEdge == 1404) {
+                density_ = 227;
+            } else if (shortEdge == 600) {
+                density_ = 167;
+            }
+        }
         attachNickel(this, [this](const QFont &menuFont) { openManager(menuFont); },
                      [this](QWidget *main) { reachedHome(main); });
     }

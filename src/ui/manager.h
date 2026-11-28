@@ -92,7 +92,7 @@ class Manager final : public QDialog {
     ManagerCard *card_;
     QLabel *built_, *library_, *restoreNote_, *restoreLock_;
     Toggle *restoreToggle_;
-    PagedList *list_;
+    PagedList *list_, *about_;
     ActionButton *restart_;
     QWidget *version_;
 };

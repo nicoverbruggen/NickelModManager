@@ -255,14 +255,8 @@ void Manager::buildListPage() {
 }
 
 void Manager::buildManagerPage() {
-    auto *managerPage = new QWidget(pages_);
-    auto *managerLayout = new QVBoxLayout(managerPage);
-    managerLayout->setContentsMargins(0, 0, 0, 0);
-    managerLayout->setSpacing(0);
-    auto *content = new QWidget(managerPage);
-    auto *contentLines = new QVBoxLayout(content);
-    contentLines->setContentsMargins(0, 0, 0, 0);
-    contentLines->setSpacing(0);
+    about_ = new PagedList(context(), "nmmAbout", pages_);
+    auto *content = about_->content();
     // Style sheets override a label's own margins, so a layout holds them.
     auto *description = new QWidget(content);
     auto *descriptionLine = new QHBoxLayout(description);
@@ -271,10 +265,10 @@ void Manager::buildManagerPage() {
                                     "eReader. Enabled mods can also be restored after supported "
                                     "firmware updates.",
                                     description, "nmmDescription", "secondary"));
-    contentLines->addWidget(description);
-    contentLines->addWidget(buildSectionLabel("PROJECT DETAILS", content, "nmmDetailsLabel", px(8)));
+    about_->addWidget(description);
+    about_->addWidget(buildSectionLabel("PROJECT DETAILS", content, "nmmDetailsLabel", px(8)), true);
     // Like Nickel's Device information: "Label:" on the left, the value on the right.
-    const auto detail = [this, content, contentLines](const QString &label, const QString &value,
+    const auto detail = [this, content](const QString &label, const QString &value,
                                                       const QString &name) {
         auto *row = new QFrame(content);
         row->setProperty("nmmRow", true);
@@ -289,7 +283,7 @@ void Manager::buildManagerPage() {
         auto *shown = text(value, row, name, "row");
         shown->setAlignment(Qt::AlignRight | Qt::AlignTop);
         line->addWidget(shown, 1, Qt::AlignTop);
-        contentLines->addWidget(row);
+        about_->addWidget(row);
         return shown;
     };
     detail("Version", ProjectInfo::version, "nmmVersion");
@@ -298,10 +292,8 @@ void Manager::buildManagerPage() {
     built_ = detail("Build date", {}, "nmmBuilt");
     library_ = detail("Library", {}, "nmmLibrary");
     detail("Licence", ProjectInfo::license, "nmmLicense");
-    managerLayout->addWidget(content);
-    managerLayout->addStretch(1);
-    managerLayout->addWidget(buildUpdateSettings(managerPage));
-    pages_->addWidget(managerPage);
+    about_->addWidget(buildUpdateSettings(content));
+    pages_->addWidget(about_);
 }
 
 // The restore setting is an ordinary row under its own label, as Nickel shows
@@ -389,12 +381,18 @@ void Manager::showPage(int page) {
         rebuild();
         header_->setTitle(page == 1 ? "NickelModManager" : "Manage Mods");
         pages_->setCurrentIndex(page);
+        if (page == 1) {
+            about_->setPage(0);
+        }
     });
 }
 
 void Manager::setManager(const QString &file, const QString &built) {
     library_->setText(file);
     built_->setText(built.isEmpty() ? "Unknown" : built);
+    if (about_->isVisible()) {
+        about_->refresh();
+    }
 }
 
 void Manager::setRestore(Restore mode, bool on, const QString &error) {
@@ -424,6 +422,9 @@ void Manager::setRestore(Restore mode, bool on, const QString &error) {
     restoreLock_->setVisible(mode == Restore::NotNeeded);
     restoreToggle_->setEnabled(mode == Restore::Available);
     restoreToggle_->setChecked(mode == Restore::Available && on);
+    if (about_->isVisible()) {
+        about_->refresh();
+    }
 }
 
 // The store clears a note when the user turns its mod on or off. Keep showing
@@ -499,7 +500,7 @@ bool Manager::addSection(const QString &title, const QVector<Row> &rows, bool fi
         return false;
     }
     list_->addWidget(buildSectionLabel(QString("%1 (%2)").arg(title).arg(rows.size()),
-                                       list_->content(), {}, px(first ? 24 : 40)));
+                                       list_->content(), {}, px(first ? 24 : 40)), true);
 
     for (const auto &row : rows) {
         QWidget *frame = buildModRow(row, list_->content());
@@ -616,9 +617,9 @@ void Manager::buildEmptyList(QWidget *parent) {
     rows->setContentsMargins(px(36), px(64), px(36), 0);
     rows->setSpacing(px(12));
     rows->addWidget(text("No mods installed", empty, "nmmEmpty", "row"));
-    rows->addWidget(text("Copy a mod's Kobo.tgz into the .kobo folder on the eReader, eject it and "
-                         "restart. The mod appears here.",
-                         empty, {}, "secondary"));
+    const QString package = QT_VERSION < QT_VERSION_CHECK(6, 0, 0) ? "KoboRoot.tgz" : "Kobo.tgz";
+    rows->addWidget(text("Copy a mod's " + package + " into the .kobo folder on the eReader, "
+                         "eject it and restart. The mod appears here.", empty, {}, "secondary"));
     list_->addWidget(empty);
 }
 

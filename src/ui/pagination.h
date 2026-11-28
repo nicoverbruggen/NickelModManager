@@ -28,8 +28,10 @@ class PagedList final : public QWidget {
   public:
     PagedList(const Context &context, const QString &prefix, QWidget *parent = nullptr);
     void clear();
-    void addWidget(QWidget *row);
+    void addWidget(QWidget *row, bool keepWithNext = false);
     void setPage(int page);
+    // Recomputes page breaks and child geometries after an item's content changes.
+    void refresh();
     // Shows the page holding this row, also after the list is paged again
     // because its height changed. Turning a page by hand releases it.
     void keepVisible(QWidget *row);
@@ -48,6 +50,7 @@ class PagedList final : public QWidget {
     // No member defaults: GCC 4.9 cannot brace-initialise such a struct.
     struct Item {
         QPointer<QWidget> widget;
+        bool keepWithNext;
     };
     void paginate();
     void place();
