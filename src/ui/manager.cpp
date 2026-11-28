@@ -525,6 +525,9 @@ bool Manager::discardPreferences() {
 }
 
 void Manager::selectManagerTab(int index) {
+    if (managerTabs_->currentIndex() == index) {
+        return;
+    }
     if (!discardPreferences()) {
         return;
     }
@@ -770,13 +773,7 @@ QWidget *Manager::buildModRow(const Row &row, QWidget *parent) {
         line->addWidget(remove, 0, alignment);
         connect(remove, &QPushButton::clicked, this, [this, row] {
             later(this, 0, [this, row] {
-                const int choice = choose(this, context(), "Remove " + row.name + "?",
-                    "Deletes the saved library and any failed startup copies. "
-                    "Reinstall the mod's package to use it again.",
-                    {}, {{"Remove mod", "nmmRemoveNow"}, {"Cancel", "nmmCancel"}});
-                if (choice == 0) {
-                    forgotten(row.file);
-                }
+                showModActions(row);
             });
         });
     }

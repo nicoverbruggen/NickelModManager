@@ -165,7 +165,7 @@ int choose(QWidget *parent, const Context &context, const QString &title, const 
 }
 
 bool confirmModRemoval(QWidget *parent, const Context &context, const QString &name, bool available) {
-    const QString description = available ? "Remove " + name + " from Manage Mods and delete its saved copy. To use the mod again, reinstall it."
+    const QString description = available ? "Remove " + name + " from Manage Mods and delete its saved copy. Its settings stay on the device. To use the mod again, reinstall it."
                                           : "Turn " + name + " off and restart before permanently removing its saved copy.";
     return choose(parent, context, "Permanently remove mod", description,
                   {},
