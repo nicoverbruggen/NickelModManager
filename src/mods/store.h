@@ -36,6 +36,10 @@ class ModStore {
     // rolled back if a later operation, including saving state, fails.
     bool setEnabled(const QString &file, bool enabled, QString &error);
 
+    // removeDisabled deletes both failsafe files and the saved copy of an inactive mod.
+    // On failure, completed removals remain. The user can retry.
+    bool removeDisabled(const QString &file, QString &error);
+
     // mods returns a borrowed view. Do not retain element references across
     // start or rescan, which can append or reorder entries.
     const QVector<Mod> &mods() const { return mods_; }

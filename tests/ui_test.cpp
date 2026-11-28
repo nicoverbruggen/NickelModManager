@@ -17,7 +17,7 @@ int failures = 0;
 void checkBounds() {
     using namespace NickelModManager::ui;
     for (const auto kind : {Icon::Back, Icon::ChevronRight, Icon::ChevronLeft, Icon::Restart,
-                            Icon::Blocks, Icon::Lock, Icon::Info, Icon::Alert}) {
+                            Icon::Blocks, Icon::Lock, Icon::Info, Icon::Alert, Icon::Trash}) {
         const auto path = iconPath(kind);
         CHECK(!path.isEmpty());
         CHECK(QRectF(0, 0, 24, 24).contains(path.boundingRect()));

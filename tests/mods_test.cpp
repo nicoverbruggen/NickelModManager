@@ -245,6 +245,48 @@ void dates() {
     CHECK(find(later, "libnew.so")->built == 1710000000 && find(later, "libnew.so")->added > 1710000000);
 }
 
+void backupIntegrityAndRemoval() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString held = live + ".failsafe";
+    const QString parentHeld = device.root.path() + "/" + file + ".failsafe";
+    const QString saved = device.storage() + "/mods/" + file;
+    device.write(live, "installed");
+    auto store = device.store();
+    store.start();
+    QString error;
+    QStringList paths;
+    CHECK(!store.removeDisabled(file, error));
+    device.write(saved, "damaged");
+    CHECK(!store.keptOn(paths, error) && paths.isEmpty());
+    store.rescan();
+    CHECK(store.keptOn(paths, error) && paths == QStringList{saved});
+    device.write(held, "old");
+    device.write(parentHeld, "older");
+    CHECK(!store.keptOn(paths, error) && paths.isEmpty());
+    CHECK(store.setEnabled(file, false, error));
+    CHECK(!QFile::exists(held) && !QFile::exists(parentHeld));
+    CHECK(device.read(saved) == "installed");
+    CHECK(!store.removeDisabled(file, error));
+    CHECK(store.setEnabled(file, true, error));
+    CHECK(device.read(live) == "installed");
+
+    CHECK(QFile::rename(live, held));
+    auto parked = device.store();
+    CHECK(parked.start().parked == QStringList{file});
+    device.write(parentHeld, "old");
+    device.write(live, "externally installed");
+    CHECK(!parked.removeDisabled(file, error) && device.read(live) == "externally installed");
+    CHECK(QFile::remove(live));
+    CHECK(parked.removeDisabled(file, error));
+    CHECK(!QFile::exists(held) && !QFile::exists(parentHeld) && !device.kept(file));
+    CHECK(!find(parked, file));
+    auto next = device.store();
+    next.start();
+    CHECK(!find(next, file));
+}
+
 void legacyAndRecoveredBackup() {
     Device device;
     const QString file = "libprobe.so";
@@ -320,6 +362,28 @@ void interruptedDisableKeepsAuthoritativeCopy() {
     CHECK(store.setEnabled(file, false, error) && !device.live(file));
 }
 
+void orphanedLegacyBackupStaysInactive() {
+    Device device;
+    const QString file = "libprobe.so";
+    const QString saved = device.storage() + "/mods/" + file;
+    CHECK(QDir().mkpath(device.storage() + "/mods"));
+    device.write(saved, "legacy copy");
+    auto store = device.store();
+    store.start();
+    CHECK(find(store, file) && !find(store, file)->enabled);
+    QString error;
+    CHECK(!store.setEnabled(file, true, error));
+    CHECK(!device.live(file) && !QFile::exists(saved + ".sha256"));
+    CHECK(store.removeDisabled(file, error) && !device.kept(file));
+
+    device.write(device.plugins() + "/" + file + ".failsafe", "failed");
+    auto parked = device.store();
+    CHECK(parked.start().parked == QStringList{file});
+    CHECK(QFile::remove(saved));
+    CHECK(parked.removeDisabled(file, error));
+    CHECK(parked.failsafe(file).isEmpty() && !find(parked, file));
+}
+
 void existingUnmanageableFileSurvivesUpdate() {
     Device device;
     const QString file = "libprobe.so";
@@ -355,6 +419,10 @@ void refusesChangedCopiesAndDamagedState() {
     const auto report = store.start();
     CHECK(report.errors.size() == 1);
     CHECK(QFile::exists(device.storage() + "/state.json.bad"));
+    CHECK(find(store, "libnm.so") && !find(store, "libnm.so")->enabled);
+    QString error;
+    CHECK(!store.setEnabled("libnm.so", true, error) && !device.live("libnm.so"));
+    CHECK(store.removeDisabled("libnm.so", error) && !device.kept("libnm.so"));
     CHECK(find(store, "libprobe.so") && find(store, "libprobe.so")->enabled);
     CHECK(!NickelModManager::validModFilename("../libx.so") && !NickelModManager::validModFilename(".libx.so.nmm-part"));
     CHECK(NickelModManager::modDisplayName("libnickelclock.so") == "NickelClock");
@@ -371,10 +439,12 @@ int main() {
     rescan();
     dates();
     refusesChangedCopiesAndDamagedState();
+    backupIntegrityAndRemoval();
     existingUnmanageableFileSurvivesUpdate();
     interruptedStateSaveAfterDisable();
     cannotPreserveState();
     legacyAndRecoveredBackup();
+    orphanedLegacyBackupStaysInactive();
     interruptedDisableKeepsAuthoritativeCopy();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("All store checks passed.");

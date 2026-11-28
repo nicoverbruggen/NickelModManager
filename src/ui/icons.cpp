@@ -164,6 +164,20 @@ QPainterPath iconPath(Icon kind) {
         return lockPath();
     case Icon::Info:
         return infoPath();
+    case Icon::Trash: {
+        QPainterPath path;
+        path.moveTo(3, 6);
+        path.lineTo(21, 6);
+        path.moveTo(9, 6);
+        path.lineTo(9, 3);
+        path.lineTo(15, 3);
+        path.lineTo(15, 6);
+        path.moveTo(5, 6);
+        path.lineTo(6, 21);
+        path.lineTo(18, 21);
+        path.lineTo(19, 6);
+        return path;
+    }
     case Icon::Alert: {
         QTransform flip;
         flip.translate(0, 24);

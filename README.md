@@ -28,6 +28,8 @@ Copy the package to `.kobo/` on the eReader, safely eject it and disconnect USB.
 
 Tap **More** > **Manage Mods** to change which mods load at the next start. Mods are listed as enabled or disabled. A mod that failed to load has its own section, and turning it on again asks for confirmation first. NickelModManager itself cannot be turned off from this screen; its card at the top shows its version and details.
 
+Tap the trash icon beside an inactive mod’s switch to remove it. Confirm to delete its saved library and any failed startup copies. Its settings stay on the device. If the mod is running, turn it off and restart first. A failed mod can be removed without retrying it.
+
 Ordinary NickelHook-based mods need no changes to work with the manager. Each mod remains responsible for its own compatibility checks and hooks.
 
 ## Firmware updates

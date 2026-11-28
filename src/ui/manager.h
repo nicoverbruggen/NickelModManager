@@ -50,6 +50,7 @@ class Manager final : public QDialog {
 
     // Callbacks run on the GUI thread for user clicks, not setter calls.
     std::function<void(QString, bool)> toggled;
+    std::function<void(QString)> removeRequested;
     std::function<void(bool)> restoreToggled;
     std::function<void()> restart;
 

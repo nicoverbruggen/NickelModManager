@@ -545,6 +545,37 @@ void ModStore::recordEnabledState(Mod &mod, bool enabled) {
     mod.note.clear();
 }
 
+bool ModStore::removeDisabled(const QString &file, QString &error) {
+    if (!stateWritable_) {
+        error = "Correct the damaged state file and restart before removing mods.";
+        return false;
+    }
+    Mod *mod = find(file);
+    const QString live = plugins_ + "/" + file;
+    if (!mod || mod->enabled || mod->loaded || !pathAbsent(live) || libraryIsLoaded(live)) {
+        error = file + ": only an inactive, disabled mod can be removed";
+        return false;
+    }
+
+    QStringList paths = heldPaths(plugins_, file);
+    paths.append(savedLibraryPath(file) + ".sha256");
+    paths.append(savedLibraryPath(file));
+    for (const QString &path : paths) {
+        if (!removeLibraryFile(path, error)) {
+            return false;
+        }
+    }
+
+    const int index = int(mod - mods_.data());
+    const Mod removed = *mod;
+    mods_.remove(index);
+    if (!saveState(error)) {
+        mods_.insert(index, removed);
+        return false;
+    }
+    return true;
+}
+
 bool ModStore::keptOn(QStringList &paths, QString &error) const {
     paths.clear();
     QStringList verified;

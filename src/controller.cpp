@@ -143,6 +143,16 @@ class Controller final : public QObject {
         manager_ = new NickelModManager::ui::Manager(density_, font_);
         manager_->setAttribute(Qt::WA_DeleteOnClose);
         manager_->toggled = [this](QString file, bool enabled) { changeModEnabled(file, enabled); };
+        manager_->removeRequested = [this](const QString &file) {
+            QString error;
+            if (store_->removeDisabled(file, error)) {
+                retrying_.remove(file);
+            } else {
+                manager_->showNotice("Could not remove mod", error);
+            }
+            refreshHook();
+            manager_->setRows(rows(), store_->pendingChanges());
+        };
         manager_->restoreToggled = [this](bool enabled) { changeRestoreEnabled(enabled); };
         manager_->restart = [this] { requestRestart(); };
     }

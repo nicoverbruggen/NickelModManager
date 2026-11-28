@@ -543,17 +543,37 @@ QWidget *Manager::buildModRow(const Row &row, QWidget *parent) {
             toggled(row.file, value);
         }
     });
-    // A row with a status or note keeps its switch beside the name.
-    const bool tall = info->count() > 2;
-    line->addWidget(toggle, 0, tall ? Qt::AlignTop : Qt::AlignVCenter);
+    // Keep both controls beside the name on rows with a note.
+    const auto alignment = info->count() > 2 ? Qt::AlignTop : Qt::AlignVCenter;
+    if (!row.enabled && !row.loaded && removeRequested) {
+        auto *remove = new ActionButton({}, c, frame);
+        remove->setAccessibleName("Remove " + row.name);
+        remove->setObjectName("remove:" + row.file);
+        remove->setKind(ButtonKind::Quiet);
+        remove->setGlyph(Icon::Trash, px(36));
+        remove->setFixedSize(px(88), px(88));
+        line->addWidget(remove, 0, alignment);
+        connect(remove, &QPushButton::clicked, this, [this, row] {
+            later(this, 0, [this, row] {
+                const int choice = choose(this, context(), "Remove " + row.name + "?",
+                    "Deletes the saved library and any failed startup copies. "
+                    "Reinstall the mod's package to use it again.",
+                    {}, {{"Remove mod", "nmmRemoveNow"}, {"Cancel", "nmmCancel"}});
+                if (choice == 0) {
+                    removeRequested(row.file);
+                }
+            });
+        });
+    }
+    line->addWidget(toggle, 0, alignment);
     return frame;
 }
 
 // A mod that failed to load is probably broken. Ask before it loads again.
 bool Manager::confirmRetry(const Row &row) {
     const int choice = choose(this, context(), "Try " + row.name + " again?",
-                              "It loads at the next restart. If it fails to load, it is turned "
-                              "off again automatically.",
+                              "Nickel will try to load this mod at the next restart. A broken mod "
+                              "can stop Nickel from starting.",
                               {}, {{"Try again", "nmmTryAgain"}, {"Cancel", "nmmCancel"}});
     return choice == 0;
 }
