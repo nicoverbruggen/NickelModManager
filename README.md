@@ -4,7 +4,7 @@ NickelModManager adds the **Manage Mods** item to Nickel's **More** tab. It list
 
 On firmware 5.18 and 6.0, it can also automatically reinstall itself and enabled mods after supported firmware updates.
 
-The mod supports Kobo firmware 4.x from 4.23, 5.18 and 6.0, and Tolino Vision Color software 5.18.264769.
+The mod supports Kobo firmware 4.23 and higher, including up to Kobo OS 6 (beta). Tolino devices that have identical hardware to Kobo devices are also supported.
 
 > [!NOTE]
 > Older Android-based Tolino devices are not supported.
@@ -21,7 +21,7 @@ Download the package for your firmware from the [latest release](https://github.
 | Firmware | Package |
 | --- | --- |
 | 4.23 or newer within 4.x | `KoboRoot.tgz` |
-| Kobo 5.18 or Tolino Vision Color 5.18.264769 | `Kobo.tgz` |
+| 5.18 or newer within 5.x | `Kobo.tgz` |
 | 6.0 | `Kobo.tgz` |
 
 Copy the package to `.kobo/` on the eReader, safely eject it and disconnect USB. Let the device finish installing. Use the package name as downloaded.
@@ -36,7 +36,7 @@ Ordinary NickelHook-based mods need no changes to work with the manager. Each mo
 
 On firmware 5.18 and 6.0, **Restore after firmware updates** is on by default. NickelModManager keeps a reinstall package on user storage and queues it as the device reboots into recovery for a full update. Kobo's updater installs that package before Nickel starts on the new firmware. The manager and enabled mod libraries are reinstalled; disabled mods stay off. Reinstalling a mod does not guarantee it will work with the new firmware.
 
-Open the manager's About page to check this setting. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
+Open the manager's About page to check this setting. Turning it off skips the automatic reinstall. If you reinstall the manager yourself after a firmware change, it can still put previously enabled mods back. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
 
 ## Remove
 

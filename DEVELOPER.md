@@ -105,7 +105,7 @@ The first start on other firmware arms NickelModManager's own startup failsafe a
 
 ### Restore after firmware updates
 
-Automatic restoration was verified on a physical Clara Colour during a full reinstall of 6.0.276679. The same hook passes stock-script and system-replacement checks on Kobo 5.18.270971 and Tolino 5.18.264769. The hook accepts only known stock scripts, so these results do not establish compatibility with future update procedures.
+The v0.3 restore hook was verified on a physical Clara Colour during a full reinstall of 6.0.276679. The v0.3 hook passed stock-script and system-replacement checks on Kobo 5.18.270971 and Tolino 5.18.264769. The hook accepts only known stock scripts, so these results do not establish compatibility with future update procedures.
 
 This setting is in the System updates section of NickelModManager's page. On firmware 5.x and 6.x it is a switch, on by default, and greyed out when the stock update scripts are not the ones NickelModManager knows. Turning it off writes `.adds/nickel-mod-manager/restore-off`; turning it on again deletes that file. On firmware 4.x the row shows a lock instead of a switch and says the feature is not needed, because system updates there keep installed mods.
 
@@ -191,7 +191,7 @@ If the update ends without the mods, read `restore.log` first. A `SKIP` line nam
 
 ## Qt6 hardware validation
 
-Automatic restoration passed a same-version reinstall of 6.0.276679 on a physical Clara Colour. Validation with an update to a new firmware version on a physical device is still required.
+Version 0.3 passed a same-version reinstall of 6.0.276679 on a physical Clara Colour. Validation with an update to a new firmware version on a physical device is still required.
 
 ### Additional device coverage
 
