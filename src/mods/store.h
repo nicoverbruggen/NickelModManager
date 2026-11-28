@@ -1,5 +1,6 @@
 #pragma once
 #include "mod.h"
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -30,6 +31,15 @@ class ModStore {
     // File and state errors are not returned.
     void rescan();
 
+    // selectEnabled remembers a switch change for this Nickel session.
+    // Selecting the installed state again cancels the edit without file I/O.
+    void selectEnabled(const QString &file, bool enabled);
+    bool selectedEnabled(const Mod &mod) const;
+
+    // applySelections installs or removes the selected libraries in order.
+    // On error, earlier successes stay applied and the remaining edits stay queued.
+    bool applySelections(QString &error);
+
     // setEnabled changes the selection for the next start. Off removes the
     // live and failsafe files after saving their bytes; on restores a library.
     // Returns false with error set on failure. Completed file changes are not
@@ -39,10 +49,6 @@ class ModStore {
     // removeDisabled deletes both failsafe files and the saved copy of an inactive mod.
     // On failure, completed removals remain. The user can retry.
     bool removeDisabled(const QString &file, QString &error);
-    // forget removes a disabled, unloaded mod's saved library and state entry.
-    // Refuses installed or held libraries. Mod-owned settings are untouched.
-    // If saving state fails, the entry remains for retry but its copy is gone.
-    bool forget(const QString &file, QString &error);
 
     // mods returns a borrowed view. Do not retain element references across
     // start or rescan, which can append or reorder entries.
@@ -51,7 +57,7 @@ class ModStore {
     // keptOn verifies every enabled saved copy. On failure paths stays empty.
     bool keptOn(QStringList &paths, QString &error) const;
 
-    // pendingChanges counts differences between enabled and the loaded baseline.
+    // pendingChanges counts mods with a staged edit or a change waiting to load.
     int pendingChanges() const;
 
     // librarySize returns the size in bytes of the installed library, the held
@@ -92,6 +98,7 @@ class ModStore {
     bool fresh_ = false;
     bool stateWritable_ = true; // Damaged state must be preserved before replacement.
     QVector<Mod> mods_;
+    QMap<QString, bool> selections_;
     // The firmware identity differs from the one saved by the last start.
     bool changed_ = false;
 };

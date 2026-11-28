@@ -87,6 +87,7 @@ class Controller final : public QObject {
     // process. Turning a mod on clears its parked flag and note in the store,
     // but the row stays under Failed to load until the next start.
     QSet<QString> retrying_;
+    bool restarting_ = false;
     QHash<QString, SettingValue> settingsAtStart_;
     QSet<QString> pendingSettings_;
     QString self_, restoreError_;
@@ -109,7 +110,7 @@ class Controller final : public QObject {
         const auto details = modDetails(adds_, store_->mods(), detectSoftwareFamily());
         for (const auto &mod : store_->mods()) {
             result.append({mod.file, mod.name, mod.note, fileSize(store_->librarySize(mod.file)),
-                           builtDate(mod), versions.value(mod.file), mod.enabled, mod.loaded, failedToLoad(mod),
+                           builtDate(mod), versions.value(mod.file), store_->selectedEnabled(mod), mod.loaded, failedToLoad(mod),
                            canRemoveMod(mod), details.value(mod.file)});
             if (!details.value(mod.file).name.isEmpty()) {
                 result.last().name = details.value(mod.file).name;
@@ -124,15 +125,7 @@ class Controller final : public QObject {
         return mod.parked || retrying_.contains(mod.file);
     }
     bool canRemoveMod(const Mod &mod) const {
-        return !mod.enabled && !mod.loaded && !failedToLoad(mod);
-    }
-    bool failedToLoad(const QString &file) const {
-        for (const auto &mod : store_->mods()) {
-            if (mod.file == file) {
-                return failedToLoad(mod);
-            }
-        }
-        return false;
+        return !store_->selectedEnabled(mod) && !mod.enabled && !mod.loaded;
     }
     // Add the installed library's filename and build date to the details page.
     // During the first seconds of an armed start the library is parked one
@@ -183,22 +176,8 @@ class Controller final : public QObject {
         manager_->restart = [this] { requestRestart(); };
     }
 
-    // A failed operation can still change files. Recheck the archive and rows.
     void changeModEnabled(const QString &file, bool enabled) {
-        QString error;
-        // Check before the change, which clears the parked flag in the store.
-        const bool retrying = enabled && failedToLoad(file);
-        if (!store_->setEnabled(file, enabled, error)) {
-            syslog(LOG_ERR, "NickelModManager: %s", qPrintable(error));
-            manager_->showNotice("Change not saved", error.left(512));
-        } else {
-            syslog(LOG_INFO, "NickelModManager: %s turned %s", qPrintable(file),
-                   enabled ? "on" : "off");
-            if (retrying) {
-                retrying_.insert(file);
-            }
-        }
-        refreshHook();
+        store_->selectEnabled(file, enabled);
         manager_->setRows(rows(), store_->pendingChanges());
     }
 
@@ -289,8 +268,6 @@ class Controller final : public QObject {
         showPolicy();
     }
 
-    // Refresh the enabled-library package first, so a stale package cannot
-    // reinstall a forgotten mod. A failure keeps the saved copy available.
     void forgetMod(const QString &file) {
         store_->rescan();
         QString error;
@@ -350,6 +327,10 @@ class Controller final : public QObject {
     // Show a notice first, so the screen does not simply freeze while the device
     // shuts down. E-ink needs a moment to draw it before the reboot begins.
     void requestRestart() {
+        if (restarting_) {
+            return;
+        }
+        restarting_ = true;
         const bool inManager = manager_ && manager_->isVisible();
         QWidget *over = inManager ? manager_.data() : QApplication::activeWindow();
         const auto context = inManager ? manager_->context()
@@ -358,9 +339,30 @@ class Controller final : public QObject {
         const QString text = QString::fromUtf8("Restarting now\xe2\x80\xa6");
         QPointer<QWidget> notice(NickelModManager::ui::showStatus(over, context, text));
         NickelModManager::later(this, 500, [this, notice] {
+            for (const auto &mod : store_->mods()) {
+                if (mod.parked && store_->selectedEnabled(mod)) {
+                    retrying_.insert(mod.file);
+                }
+            }
+            QString error;
+            if (!store_->applySelections(error)) {
+                refreshHook();
+                restarting_ = false;
+                if (notice) {
+                    notice->close();
+                }
+                if (manager_) {
+                    manager_->setRows(rows(), store_->pendingChanges());
+                    manager_->showNotice("Changes not fully applied", error.left(512),
+                                         "Check your selections and try again.");
+                }
+                return;
+            }
+            refreshHook();
             if (QProcess::startDetached("/sbin/reboot", {})) {
                 return;
             }
+            restarting_ = false;
             syslog(LOG_ERR, "NickelModManager: restart request failed");
             if (notice) {
                 notice->close();

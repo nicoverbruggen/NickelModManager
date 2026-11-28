@@ -1,6 +1,6 @@
 # NickelModManager
 
-NickelModManager adds the **Manage Mods** item to Nickel's **More** tab. It lists installed mods and lets you turn them off and on. Changes apply after a restart. It keeps a copy of each mod on user storage, so a mod you turn off can be turned on again later.
+NickelModManager adds the **Manage Mods** item to Nickel's **More** tab. It lists installed mods and lets you turn them off and on. Toggles are kept in memory until you choose **Restart to apply**. Switching a mod back cancels its pending change. It keeps a copy of each mod on user storage, so a mod you turn off can be turned on again later.
 
 Tap a mod or its circular settings button to edit the settings it declares in a [mod manifest](docs/mod-manifest.md). The restart button shows when saved settings or mod changes need a restart. Hold a disabled mod’s row to permanently remove its saved copy while keeping its settings.
 
@@ -30,7 +30,7 @@ Copy the package to `.kobo/` on the eReader, safely eject it and disconnect USB.
 
 Tap **More** > **Manage Mods** to change which mods load at the next start. Mods are listed as enabled or disabled. A mod that failed to load has its own section, and turning it on again asks for confirmation first. NickelModManager itself cannot be turned off from this screen; its card at the top shows its version and details.
 
-To permanently remove a disabled mod from Manage Mods, hold its row or select **Permanently remove mod** from its About tab. Then confirm **Permanently remove**. This deletes the manager's saved copy and removes the row. The mod's own settings stay. If you just turned the mod off, restart first. To use the mod again, reinstall it.
+To permanently remove a disabled mod from Manage Mods, tap its trash icon, hold its row or select **Permanently remove mod** from its About tab. Then confirm **Permanently remove**. This deletes the manager's saved copy and any parked startup copies. A failed mod can be removed without retrying it. The mod's own settings stay. If you just turned the mod off, restart first. To use the mod again, reinstall it.
 
 Mods can optionally supply a `mod.manifest` file to show their version. Mods without one keep working as before.
 
@@ -44,11 +44,11 @@ On supported firmware, the manager’s Settings page offers Stock, Always ask an
 
 On firmware 5.18 and 6.0, **Restore after firmware updates** is on by default. NickelModManager keeps a reinstall package on user storage and queues it as the device reboots into recovery for a full update. Kobo's updater installs that package before Nickel starts on the new firmware. The manager and enabled mod libraries are reinstalled; disabled mods stay off. Reinstalling a mod does not guarantee it will work with the new firmware.
 
-Open the manager's Settings page to change this setting. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
+Open the manager's Settings page to change this setting. Turning it off skips the automatic reinstall. If you reinstall the manager yourself after a firmware change, it can still put previously enabled mods back. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
 
 ## Remove
 
-Turn on any mods you want to keep using first. Connect by USB, then delete `.adds/nickel-mod-manager/uninstall` or the whole `.adds/nickel-mod-manager` folder, eject and restart. 
+Turn on any mods you want to keep using and choose **Restart to apply** first. Connect by USB, then delete `.adds/nickel-mod-manager/uninstall` or the whole `.adds/nickel-mod-manager` folder, eject and restart.
 
 NickelModManager removes its library at that start. Other installed mods stay installed, and mods you turned off stay off. Deleting only the `uninstall` file keeps the saved copies of your mods; deleting the folder removes them too.
 

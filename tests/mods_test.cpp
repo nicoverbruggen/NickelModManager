@@ -79,6 +79,50 @@ void firstStartAndToggles() {
     CHECK(find(third, "libprobe.so")->loaded && third.pendingChanges() == 0);
 }
 
+void selectionsWaitForRestart() {
+    Device device;
+    const QString a = "liba.so";
+    const QString b = "libb.so";
+    device.write(device.plugins() + "/" + a, "a");
+    device.write(device.plugins() + "/" + b, "b");
+
+    auto store = device.store();
+    store.start();
+    QString error;
+    CHECK(store.setEnabled(b, false, error));
+    store = device.store();
+    store.start();
+
+    const auto before = device.read(device.storage() + "/state.json");
+    store.selectEnabled(a, false);
+    store.selectEnabled(b, true);
+    CHECK(store.pendingChanges() == 2);
+    CHECK(device.live(a) && !device.live(b));
+    CHECK(device.read(device.storage() + "/state.json") == before);
+    CHECK(!store.removeDisabled(b, error));
+
+    store.rescan();
+    CHECK(!store.selectedEnabled(*find(store, a)) && store.selectedEnabled(*find(store, b)));
+    store.selectEnabled(a, true);
+    store.selectEnabled(b, false);
+    CHECK(store.pendingChanges() == 0);
+    CHECK(store.applySelections(error) && device.live(a) && !device.live(b));
+
+    store.selectEnabled(a, false);
+    store.selectEnabled(b, true);
+    device.write(device.storage() + "/mods/" + b, "damaged");
+    CHECK(!store.applySelections(error));
+    CHECK(!device.live(a) && !device.live(b));
+    CHECK(store.selectedEnabled(*find(store, b)));
+    device.write(device.storage() + "/mods/" + b, "b");
+    CHECK(store.applySelections(error));
+    CHECK(!device.live(a) && device.live(b));
+    auto restarted = device.store();
+    restarted.start();
+    CHECK(!find(restarted, a)->loaded && find(restarted, b)->loaded);
+    CHECK(restarted.pendingChanges() == 0);
+}
+
 void removedOutsideAndUpdatedByInstaller() {
     Device device;
     device.write(device.plugins() + "/libnm.so", "menu 1");
@@ -111,26 +155,21 @@ void forgetDisabledMod() {
     auto active = device.store();
     active.start();
     QString error;
-    CHECK(!active.forget("libnm.so", error));
+    CHECK(!active.removeDisabled("libnm.so", error));
     CHECK(active.setEnabled("libnm.so", false, error));
-    CHECK(!active.forget("libnm.so", error)); // It is still loaded this session.
+    CHECK(!active.removeDisabled("libnm.so", error)); // It is still loaded this session.
     CHECK(device.kept("libnm.so"));
 
     auto store = device.store();
     store.start();
-    // A fresh installation or either held file must prevent forgetting, even
-    // if no rescan has yet updated the disabled row.
-    for (const QString &path : {device.plugins() + "/libnm.so",
-                                device.plugins() + "/libnm.so.failsafe",
-                                device.root.path() + "/libnm.so.failsafe"}) {
-        device.write(path, "reinstalled");
-        CHECK(!store.forget("libnm.so", error));
-        CHECK(device.kept("libnm.so"));
-        CHECK(QFile::remove(path));
-    }
+    const QString installed = device.plugins() + "/libnm.so";
+    device.write(installed, "reinstalled");
+    CHECK(!store.removeDisabled("libnm.so", error));
+    CHECK(device.kept("libnm.so"));
+    CHECK(QFile::remove(installed));
     const QString settings = device.root.path() + "/onboard/.adds/settings-to-keep";
     device.write(settings, "user settings");
-    CHECK(store.forget("libnm.so", error));
+    CHECK(store.removeDisabled("libnm.so", error));
     CHECK(!find(store, "libnm.so") && !device.kept("libnm.so"));
     CHECK(find(store, "libother.so") && device.live("libother.so") && device.kept("libother.so"));
     CHECK(device.read(settings) == "user settings");
@@ -139,8 +178,8 @@ void forgetDisabledMod() {
     auto restarted = device.store("rev-2");
     CHECK(restarted.start().restored.isEmpty());
     CHECK(!find(restarted, "libnm.so"));
-    CHECK(!store.forget("../libother.so", error));
-    CHECK(!store.forget("libnickelmm.so", error));
+    CHECK(!store.removeDisabled("../libother.so", error));
+    CHECK(!store.removeDisabled("libnickelmm.so", error));
 
     // Reinstallation is still discovered normally after Forget.
     device.write(device.plugins() + "/libnm.so", "new install");
@@ -160,10 +199,10 @@ void forgetFailure() {
     const QString state = device.storage() + "/state.json";
     CHECK(QFile::remove(state));
     CHECK(QDir().mkdir(state)); // An unwritable state destination, even as root.
-    CHECK(!store.forget("libnm.so", error));
+    CHECK(!store.removeDisabled("libnm.so", error));
     CHECK(find(store, "libnm.so") && !device.kept("libnm.so"));
     CHECK(QDir().rmdir(state));
-    CHECK(store.forget("libnm.so", error)); // Retry works when the copy is gone.
+    CHECK(store.removeDisabled("libnm.so", error)); // Retry works when the copy is gone.
     CHECK(!find(store, "libnm.so"));
 }
 
@@ -495,6 +534,7 @@ void refusesChangedCopiesAndDamagedState() {
 
 int main() {
     firstStartAndToggles();
+    selectionsWaitForRestart();
     removedOutsideAndUpdatedByInstaller();
     forgetDisabledMod();
     forgetFailure();

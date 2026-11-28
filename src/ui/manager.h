@@ -49,7 +49,6 @@ class Manager final : public QDialog {
 
     // setRestore refreshes the saved preference without invoking a callback.
     void setRestore(Restore mode, bool on, const QString &error = {});
-    QString restoreError_;
     void setUpdatePolicy(const QString &policy, bool available, const QString &reason);
     std::function<void(QString, bool)> preferencesSaved;
 
@@ -118,6 +117,7 @@ class Manager final : public QDialog {
     QString policy_ = "stock", policyDraft_ = "stock";
     bool policyAvailable_ = false;
     bool restoreOn_ = false, restoreDraft_ = false;
+    QString restoreError_;
     Restore restoreMode_ = Restore::Unknown;
 };
 } // namespace ui

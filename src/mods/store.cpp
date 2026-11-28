@@ -451,6 +451,30 @@ void ModStore::recordRemovedLibraries(const QStringList &candidates) {
     }
 }
 
+void ModStore::selectEnabled(const QString &file, bool enabled) {
+    const Mod *mod = find(file);
+    if (!mod || mod->enabled == enabled) {
+        selections_.remove(file);
+    } else {
+        selections_.insert(file, enabled);
+    }
+}
+
+bool ModStore::selectedEnabled(const Mod &mod) const {
+    return selections_.value(mod.file, mod.enabled);
+}
+
+bool ModStore::applySelections(QString &error) {
+    while (!selections_.isEmpty()) {
+        auto edit = selections_.begin();
+        if (!setEnabled(edit.key(), edit.value(), error)) {
+            return false;
+        }
+        selections_.erase(edit);
+    }
+    return true;
+}
+
 bool ModStore::setEnabled(const QString &filename, bool enabled, QString &error) {
     if (!stateWritable_) {
         error = "Correct the damaged state file and restart before changing mods.";
@@ -476,51 +500,6 @@ bool ModStore::setEnabled(const QString &filename, bool enabled, QString &error)
 
     recordEnabledState(*mod, enabled);
     return saveState(error);
-}
-
-bool ModStore::forget(const QString &filename, QString &error) {
-    const Mod *mod = find(filename);
-    if (!mod) {
-        error = filename + " is not a known mod.";
-        return false;
-    }
-    if (mod->enabled || mod->loaded || mod->parked) {
-        error = "Turn the mod off and restart before forgetting it.";
-        return false;
-    }
-    // Check both failsafe locations, including unexpected non-regular entries.
-    // A library installed since the last scan must not lose its recovery copy.
-    for (const QString &path : {plugins_ + "/" + filename,
-                                plugins_ + "/" + filename + ".failsafe",
-                                QFileInfo(plugins_).absolutePath() + "/" + filename + ".failsafe"}) {
-        struct stat entry;
-        if (!lstat(nativePath(path).constData(), &entry) || errno != ENOENT) {
-            error = "The mod still has an installed or failsafe file. Turn it off first.";
-            return false;
-        }
-    }
-    const QString saved = savedLibraryPath(filename);
-    struct stat entry;
-    if (!lstat(nativePath(saved).constData(), &entry)) {
-        if (!S_ISREG(entry.st_mode) || unlink(nativePath(saved).constData())) {
-            error = saved + ": could not remove the saved library.";
-            return false;
-        }
-        syncDirectory(QFileInfo(saved).absolutePath());
-    } else if (errno != ENOENT) {
-        error = saved + ": " + systemError();
-        return false;
-    }
-    const QVector<Mod> previous = mods_;
-    mods_.erase(std::remove_if(mods_.begin(), mods_.end(), [&](const Mod &item) {
-                    return item.file == filename;
-                }), mods_.end());
-    if (!saveState(error)) {
-        mods_ = previous;
-        error += " The saved library was removed; try forgetting the mod again.";
-        return false;
-    }
-    return true;
 }
 
 // Prefer the failsafe's actual bytes over an older saved copy. Copy them to
@@ -597,7 +576,7 @@ bool ModStore::removeDisabled(const QString &file, QString &error) {
     }
     Mod *mod = find(file);
     const QString live = plugins_ + "/" + file;
-    if (!mod || mod->enabled || mod->loaded || !pathAbsent(live) || libraryIsLoaded(live)) {
+    if (!mod || selectedEnabled(*mod) || mod->enabled || mod->loaded || !pathAbsent(live) || libraryIsLoaded(live)) {
         error = file + ": only an inactive, disabled mod can be removed";
         return false;
     }
@@ -674,8 +653,8 @@ qint64 ModStore::librarySize(const QString &file) const {
 }
 
 int ModStore::pendingChanges() const {
-    return int(std::count_if(mods_.begin(), mods_.end(), [](const Mod &mod) {
-        return mod.enabled != mod.loaded;
+    return int(std::count_if(mods_.begin(), mods_.end(), [this](const Mod &mod) {
+        return selections_.contains(mod.file) || mod.enabled != mod.loaded;
     }));
 }
 } // namespace NickelModManager

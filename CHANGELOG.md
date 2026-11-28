@@ -2,6 +2,7 @@
 
 ## v0.5 (unreleased)
 
+- Defer mod library changes until Restart to apply. Toggling back cancels the change.
 - Make tabs taller, show mod settings actions only while editing, and clarify the No updates policy.
 - Add permanent removal to disabled mods’ About tabs and center the empty list message.
 - Restore the original Manage Mods icon in Nickel’s More menu.

@@ -325,7 +325,7 @@ void Manager::buildManagerPage() {
                                     "firmware updates.",
                                     description, "nmmDescription", "secondary"));
     about_->addWidget(description);
-    about_->addWidget(buildSectionLabel("PROJECT DETAILS", content, "nmmDetailsLabel"));
+    about_->addWidget(buildSectionLabel("PROJECT DETAILS", content, "nmmDetailsLabel"), true);
     // Like Nickel's Device information: "Label:" on the left, the value on the right.
     const auto detail = [this, content](const QString &label, const QString &value,
                                                       const QString &name) {
@@ -509,7 +509,7 @@ void Manager::updatePreferences() {
     preferencesCancel_->setVisible(dirty);
     const QString policyName = !policyAvailable_ || policy_ == "stock" ? "Stock" : policy_ == "ask" ? "Always ask" : "No updates";
     card_->setDetail("Updates: " + policyName + " · " + (restoreMode_ == Restore::NotNeeded ? "Mods survive updates" :
-                      restoreMode_ == Restore::Unknown ? "Mod restoration unavailable" : restoreOn_ ? "Mod restoration on" : "Mod restoration off"));
+                      restoreMode_ == Restore::Unknown ? "Mod restoration unavailable" : restoreOn_ && !restoreError_.isEmpty() ? "Restore package unavailable" : restoreOn_ ? "Mod restoration on" : "Mod restoration off"));
 }
 
 bool Manager::discardPreferences() {
@@ -529,6 +529,9 @@ void Manager::selectManagerTab(int index) {
         return;
     }
     managerTabs_->setCurrentIndex(index);
+    if (index == 1) {
+        about_->setPage(0);
+    }
     settingsTab_->setKind(index == 0 ? ButtonKind::Primary : ButtonKind::Quiet);
     aboutTab_->setKind(index == 1 ? ButtonKind::Primary : ButtonKind::Quiet);
 }
@@ -596,6 +599,9 @@ void Manager::setManager(const QString &file, const QString &built, const QStrin
     library_->setText(file);
     built_->setText(built.isEmpty() ? "Unknown" : built);
     software_->setText(software);
+    if (about_->isVisible()) {
+        about_->refresh();
+    }
 }
 
 void Manager::setRestore(Restore mode, bool on, const QString &error) {
@@ -753,7 +759,7 @@ QWidget *Manager::buildModRow(const Row &row, QWidget *parent) {
     });
     // Keep both controls beside the name on rows with a note.
     const auto alignment = info->count() > 2 ? Qt::AlignTop : Qt::AlignVCenter;
-    if (!row.enabled && !row.loaded && forgotten) {
+    if (row.removable && forgotten) {
         auto *remove = new ActionButton({}, c, frame);
         remove->setAccessibleName("Remove " + row.name);
         remove->setObjectName("remove:" + row.file);
