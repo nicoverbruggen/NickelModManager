@@ -12,9 +12,10 @@
 #include <unistd.h>
 
 namespace NickelModManager {
-ModStore::ModStore(QString plugins, QString storage, QString self, QString firmware, bool putBack)
+ModStore::ModStore(QString plugins, QString storage, QString self, QString firmware, bool putBack,
+                   std::function<QStringList()> loadedProbe)
     : plugins_(std::move(plugins)), storage_(std::move(storage)), self_(std::move(self)),
-      firmware_(std::move(firmware)), putBack_(putBack) {
+      firmware_(std::move(firmware)), putBack_(putBack), loadedProbe_(std::move(loadedProbe)) {
 }
 
 namespace {
@@ -205,7 +206,9 @@ StartReport ModStore::start() {
     return report;
 }
 
-// Both startup and rescan must find the two NickelHook failsafe locations.
+// Both startup and rescan must find the two NickelHook failsafe locations as
+// well as libraries the linker already loaded from plugins_ even if a mod's
+// own bootstrap temporarily renamed its file outside the plugin folder.
 // Keep basenames here; each caller checks whether a candidate is manageable.
 QStringList ModStore::candidateLibraries() const {
     QStringList candidates = QDir(plugins_).entryList(
@@ -216,8 +219,17 @@ QStringList ModStore::candidateLibraries() const {
             candidates << name.left(name.size() - 9);
         }
     }
+    candidates << loadedLibraries();
     candidates.removeDuplicates();
     return candidates;
+}
+
+QStringList ModStore::loadedLibraries() const {
+    return loadedProbe_ ? loadedProbe_() : loadedLibrariesIn(plugins_);
+}
+
+bool ModStore::isLoaded(const QString &file) const {
+    return loadedProbe_ ? loadedProbe_().contains(file) : libraryIsLoaded(plugins_ + "/" + file);
 }
 
 QString ModStore::savedLibraryPath(const QString &filename) const {
@@ -281,9 +293,17 @@ bool ModStore::recordStartupLibrary(const QString &file, StartReport &report) {
     if (!isRegularFile(path)) {
         path = failsafe(file);
         if (path.isEmpty()) {
-            return false;
+            if (!isLoaded(file)) {
+                return false;
+            }
+            // The library is loaded in this process, but its own bootstrap or
+            // failsafe moved the file to a custom path during startup. Keep it
+            // enabled and loaded; rescan will refresh its backup once the file
+            // returns to the plugin folder.
+            Mod &mod = ensureMod(file);
+            return recordStartupStatus(mod, false, report);
         }
-        parked = !libraryIsLoaded(plugins_ + "/" + file);
+        parked = !isLoaded(file);
     }
     const QString hash = hashFile(path, error);
     if (hash.isEmpty()) {
@@ -416,7 +436,9 @@ void ModStore::rescanLibrary(const QString &file) {
         // A library that appeared during this session loads at the next start.
         mods_.append(Mod(file, modDisplayName(file)));
         mod = &mods_.last();
-        mod->loaded = libraryIsLoaded(plugins_ + "/" + file);
+        mod->loaded = isLoaded(file);
+    } else if (isLoaded(file)) {
+        mod->loaded = true;
     }
     refreshSavedLibrary(mod->file, path, hash, error);
     observe(*mod, path, hash);
@@ -426,7 +448,7 @@ void ModStore::rescanLibrary(const QString &file) {
 // Preserve loaded during rescans so completed failsafes and external installers
 // update the desired state without losing pending restart changes.
 void ModStore::recordRescanStatus(Mod &mod, bool held) {
-    if (held && !libraryIsLoaded(plugins_ + "/" + mod.file)) {
+    if (held && !isLoaded(mod.file)) {
         mod.enabled = false;
         mod.parked = true;
         mod.note = "It may be broken or not work with this firmware.";
@@ -576,7 +598,7 @@ bool ModStore::removeDisabled(const QString &file, QString &error) {
     }
     Mod *mod = find(file);
     const QString live = plugins_ + "/" + file;
-    if (!mod || selectedEnabled(*mod) || mod->enabled || mod->loaded || !pathAbsent(live) || libraryIsLoaded(live)) {
+    if (!mod || selectedEnabled(*mod) || mod->enabled || mod->loaded || !pathAbsent(live) || isLoaded(file)) {
         error = file + ": only an inactive, disabled mod can be removed";
         return false;
     }
@@ -617,7 +639,7 @@ bool ModStore::keptOn(QStringList &paths, QString &error) const {
                 }
                 // Prepare the package while a running mod protects startup.
                 // The shutdown hook requires it to have returned to live.
-                if (!libraryIsLoaded(live)) {
+                if (!isLoaded(mod.file)) {
                     error = mod.file + ": failsafe still holds an inactive library";
                     return false;
                 }

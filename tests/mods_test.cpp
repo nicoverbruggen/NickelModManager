@@ -28,8 +28,10 @@ struct Device {
     }
     bool live(const QString &file) const { return QFile::exists(plugins() + "/" + file); }
     bool kept(const QString &file) const { return QFile::exists(storage() + "/mods/" + file); }
-    NickelModManager::ModStore store(const QString &firmware = "rev-1", bool putBack = true) const {
-        return NickelModManager::ModStore(plugins(), storage(), "libnickelmm.so", firmware, putBack);
+    NickelModManager::ModStore store(const QString &firmware = "rev-1", bool putBack = true,
+                                     std::function<QStringList()> loadedProbe = {}) const {
+        return NickelModManager::ModStore(plugins(), storage(), "libnickelmm.so", firmware, putBack,
+                                          std::move(loadedProbe));
     }
 };
 const NickelModManager::Mod *find(const NickelModManager::ModStore &store, const QString &file) {
@@ -502,6 +504,59 @@ void existingUnmanageableFileSurvivesUpdate() {
     CHECK(QFileInfo(live).size() == 33 * 1024 * 1024);
 }
 
+void loadedBootstrapMovedOutsidePlugins() {
+    Device device;
+    const QString file = "libkobalt.so";
+    const QString live = device.plugins() + "/" + file;
+    const QString pending = device.root.path() + "/libkobalt-bootstrap.pending";
+    device.write(live, "v1");
+    {
+        auto initial = device.store("rev-1");
+        CHECK(initial.start().errors.isEmpty());
+    }
+
+    // Simulate a bootstrap that loaded from imageformats/ and renamed its file
+    // to a custom pending path before ModStore::start() runs.
+    CHECK(QFile::rename(live, pending));
+    QStringList loaded{file};
+    auto boot = device.store("rev-1", false, [&] { return loaded; });
+    const auto report = boot.start();
+    CHECK(report.errors.isEmpty() && report.removedOutside.isEmpty() && report.parked.isEmpty());
+    CHECK(find(boot, file) && find(boot, file)->loaded && find(boot, file)->enabled && !find(boot, file)->parked);
+    CHECK(boot.pendingChanges() == 0);
+
+    // Rescanning before the bootstrap moves its file back keeps it active.
+    boot.rescan();
+    CHECK(find(boot, file) && find(boot, file)->loaded && find(boot, file)->enabled);
+    CHECK(boot.pendingChanges() == 0);
+
+    // Once the bootstrap restores the file (even with updated bytes), rescan
+    // refreshes the saved copy and keeps the mod loaded and enabled.
+    CHECK(QFile::rename(pending, live));
+    device.write(live, "v2");
+    boot.rescan();
+    CHECK(find(boot, file) && find(boot, file)->loaded && find(boot, file)->enabled);
+    CHECK(device.read(device.storage() + "/mods/" + file) == "v2");
+    CHECK(boot.pendingChanges() == 0);
+
+    // Disabling a loaded mod and rescanning preserves the pending disable.
+    QString error;
+    CHECK(boot.setEnabled(file, false, error));
+    boot.rescan();
+    CHECK(find(boot, file) && find(boot, file)->loaded && !find(boot, file)->enabled);
+    CHECK(boot.pendingChanges() == 1);
+
+    // Across a firmware upgrade, a loaded bootstrap holding its file outside
+    // plugins_ must not be overwritten by restoreMissingLibraries().
+    CHECK(boot.setEnabled(file, true, error));
+    CHECK(QFile::rename(live, pending));
+    auto upgraded = device.store("rev-2", true, [&] { return loaded; });
+    const auto upgradeReport = upgraded.start();
+    CHECK(upgradeReport.errors.isEmpty() && upgradeReport.restored.isEmpty());
+    CHECK(!device.live(file) && QFile::exists(pending));
+    CHECK(find(upgraded, file) && find(upgraded, file)->loaded && find(upgraded, file)->enabled);
+}
+
 void refusesChangedCopiesAndDamagedState() {
     Device device;
     device.write(device.plugins() + "/libnm.so", "menu");
@@ -551,6 +606,7 @@ int main() {
     legacyAndRecoveredBackup();
     orphanedLegacyBackupStaysInactive();
     interruptedDisableKeepsAuthoritativeCopy();
+    loadedBootstrapMovedOutsidePlugins();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("All store checks passed.");
     return 0;

@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 namespace NickelModManager {
 QByteArray nativePath(const QString &path);
@@ -14,6 +15,10 @@ void syncDirectory(const QString &path);
 // Query the linker rather than the current filename. NickelHook may have
 // renamed a loaded library into its failsafe location in this process.
 bool libraryIsLoaded(const QString &path);
+
+// loadedLibrariesIn returns basenames of *.so libraries the dynamic linker
+// loaded directly from directory, even if their files were moved after dlopen.
+QStringList loadedLibrariesIn(const QString &directory);
 
 // hashFile returns the SHA-256 of a regular file of at most 32 MiB, or an
 // empty string with error set. It refuses symlinks.

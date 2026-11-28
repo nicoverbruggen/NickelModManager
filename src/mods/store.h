@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>
 
 namespace NickelModManager {
 // What start() did, for the cards NickelModManager shows once Home is up.
@@ -18,8 +19,10 @@ class ModStore {
     // ModStore takes paths to the plugin and storage directories, its own
     // library basename and the current firmware identity. putBack permits
     // restoration after a firmware change. Use it only on firmware 5.x/6.x;
-    // firmware 4.x preserves mods during updates.
-    ModStore(QString plugins, QString storage, QString self, QString firmware, bool putBack);
+    // firmware 4.x preserves mods during updates. loadedProbe overrides
+    // dynamic-linker discovery in tests.
+    ModStore(QString plugins, QString storage, QString self, QString firmware, bool putBack,
+             std::function<QStringList()> loadedProbe = {});
 
     // start reads saved state and reconciles it with the installed files.
     // Call once at Nickel startup, before other operations. Returns the changes
@@ -76,6 +79,8 @@ class ModStore {
     void recordEnabledState(Mod &mod, bool enabled);
 
     QStringList candidateLibraries() const;
+    QStringList loadedLibraries() const;
+    bool isLoaded(const QString &file) const;
     QString savedLibraryPath(const QString &filename) const;
     void discoverSavedLibraries(StartReport &report);
     void discoverStartupLibraries(StartReport &report);
@@ -94,6 +99,7 @@ class ModStore {
     void recordRescanStatus(Mod &mod, bool held);
     QString plugins_, storage_, self_, firmware_, lastFirmware_;
     bool putBack_;
+    std::function<QStringList()> loadedProbe_;
     // No state.json existed: the mods found now were installed earlier.
     bool fresh_ = false;
     bool stateWritable_ = true; // Damaged state must be preserved before replacement.

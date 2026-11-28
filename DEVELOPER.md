@@ -30,9 +30,9 @@ On firmware 4.x, Nickel delivers taps as touch events. Its own buttons take them
 
 C++ code uses the `NickelModManager` namespace.
 
-- `src/entrypoint/` owns Qt plugin registration, startup, uninstall markers and the manager's startup failsafe. It starts the store before Home.
+- `src/entrypoint/` owns Qt plugin registration, startup, uninstall markers and the manager's startup failsafe.
 - `src/software.*` identifies the active Kobo or Tolino software family, with Kobo as the fallback.
-- `src/controller.*` connects the store and restore hook to the manager dialog.
+- `src/controller.*` connects the store and restore hook to the manager dialog, and starts the store once Home is up.
 - `src/nickel.*` detects Home and inserts Manage Mods into Nickel's More menu.
 - `src/mods/` owns the mod model, optional metadata, installed libraries, saved copies and state persistence. Persistence reads and writes snapshots; it does not manage libraries.
 - `src/updates/` owns the shutdown hook, restore package and tar/gzip encoding.

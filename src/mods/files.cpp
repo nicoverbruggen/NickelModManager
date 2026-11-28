@@ -63,6 +63,42 @@ bool libraryIsLoaded(const QString &path) {
 #endif
 }
 
+QStringList loadedLibrariesIn(const QString &directory) {
+    QStringList names;
+#if defined(__linux__)
+    QByteArray prefix = nativePath(directory);
+    if (!prefix.endsWith('/')) {
+        prefix.append('/');
+    }
+    struct Search {
+        QByteArray prefix;
+        QStringList *names;
+    } search{prefix, &names};
+    dl_iterate_phdr(
+        [](struct dl_phdr_info *info, size_t, void *data) {
+            auto *search = static_cast<Search *>(data);
+            if (!info->dlpi_name) {
+                return 0;
+            }
+            const QByteArray name(info->dlpi_name);
+            if (!name.startsWith(search->prefix)) {
+                return 0;
+            }
+            const QByteArray base = name.mid(search->prefix.size());
+            if (!base.isEmpty() && !base.contains('/') && base.endsWith(".so")) {
+                search->names->append(QFile::decodeName(base));
+            }
+            return 0;
+        },
+        &search);
+    names.removeDuplicates();
+    names.sort();
+#else
+    Q_UNUSED(directory);
+#endif
+    return names;
+}
+
 namespace {
 // Validate the opened descriptor, not a prior filename lookup. Both hashing
 // and copying refuse symlinks and files larger than the library size limit.

@@ -76,24 +76,11 @@ void startModManager() {
     syslog(LOG_INFO, lifecycle.armed() ? "NickelModManager: startup failsafe armed"
                                        : "NickelModManager: startup failsafe not needed");
     // Only a full update on firmware 5.x and 6.x replaces the plugin folder.
+    // Defer store.start() until Home is up so Qt has finished loading all plugins.
     static NickelModManager::ModStore store(QFileInfo(self).absolutePath(), storage,
                                             QFileInfo(self).fileName(), firmware,
                                             QT_VERSION >= QT_VERSION_CHECK(6, 0, 0));
-    const auto report = store.start();
-    for (const auto &file : report.restored) {
-        syslog(LOG_INFO, "NickelModManager: put back %s", qPrintable(file));
-    }
-    for (const auto &file : report.removedOutside) {
-        syslog(LOG_INFO, "NickelModManager: %s was removed outside Manage Mods", qPrintable(file));
-    }
-    for (const auto &file : report.parked) {
-        syslog(LOG_WARNING, "NickelModManager: NickelHook's failsafe holds %s", qPrintable(file));
-    }
-    for (const auto &error : report.errors) {
-        syslog(LOG_ERR, "NickelModManager: %s", qPrintable(error));
-    }
-    syslog(LOG_INFO, "NickelModManager: started with %d mods", int(store.mods().size()));
-    NickelModManager::startController(&store, report, self, storage, [] {
+    NickelModManager::startController(&store, self, storage, [] {
         if (!lifecycle.armed()) {
             return;
         }

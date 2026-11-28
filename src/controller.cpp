@@ -47,9 +47,9 @@ QString fileSize(qint64 bytes) {
 // Each manager dialog deletes itself when closed.
 class Controller final : public QObject {
   public:
-    Controller(NickelModManager::ModStore *store, NickelModManager::StartReport report,
+    Controller(NickelModManager::ModStore *store,
                const QString &self, const QString &storage, std::function<void()> homeReady)
-        : QObject(qApp), store_(store), report_(std::move(report)), self_(self),
+        : QObject(qApp), store_(store), self_(self),
           adds_(QFileInfo(storage).absolutePath()), storage_(storage),
           homeReady_(std::move(homeReady)) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -87,6 +87,7 @@ class Controller final : public QObject {
     // process. Turning a mod on clears its parked flag and note in the store,
     // but the row stays under Failed to load until the next start.
     QSet<QString> retrying_;
+    bool storeStarted_ = false;
     bool restarting_ = false;
     QHash<QString, SettingValue> settingsAtStart_;
     QSet<QString> pendingSettings_;
@@ -141,9 +142,30 @@ class Controller final : public QObject {
         const QString software = family == SoftwareFamily::Tolino ? "Tolino" : "Kobo";
         manager_->setManager(QFileInfo(self_).fileName(), built, software);
     }
+    void ensureStoreStarted() {
+        if (storeStarted_) {
+            return;
+        }
+        storeStarted_ = true;
+        report_ = store_->start();
+        for (const auto &file : report_.restored) {
+            syslog(LOG_INFO, "NickelModManager: put back %s", qPrintable(file));
+        }
+        for (const auto &file : report_.removedOutside) {
+            syslog(LOG_INFO, "NickelModManager: %s was removed outside Manage Mods", qPrintable(file));
+        }
+        for (const auto &file : report_.parked) {
+            syslog(LOG_WARNING, "NickelModManager: NickelHook's failsafe holds %s", qPrintable(file));
+        }
+        for (const auto &error : report_.errors) {
+            syslog(LOG_ERR, "NickelModManager: %s", qPrintable(error));
+        }
+        syslog(LOG_INFO, "NickelModManager: started with %d mods", int(store_->mods().size()));
+    }
     // Closed dialogs can report visible without repainting on 6.0.276679.
     // Create a new dialog for each opening, then rescan before showing it.
     void openManager(const QFont &menuFont) {
+        ensureStoreStarted();
         font_.setFamily(NickelModManager::ui::systemFonts(menuFont.family()).sans);
         if (manager_ && !manager_->isVisible()) {
             manager_->deleteLater();
@@ -377,12 +399,17 @@ class Controller final : public QObject {
         // Nickel integration reports Home once per process, after More is visible.
         syslog(LOG_INFO, "NickelModManager: Home is up");
         homeReady_();
+        ensureStoreStarted();
         const auto support = initializeUpdatePolicy(policy_);
         if (!support.supported) {
             syslog(LOG_INFO, "NickelModManager: update policies unavailable: %s", qPrintable(support.reason));
         }
-        // Not during start-up: the package takes a moment to compress.
-        NickelModManager::later(this, 3000, [this] { refreshHook(); });
+        // Not during start-up: the package takes a moment to compress, and
+        // rescanning here picks up mods whose startup bootstrap just finished.
+        NickelModManager::later(this, 3000, [this] {
+            store_->rescan();
+            refreshHook();
+        });
         // Nickel's own start-up dialogs come first.
         QPointer<QWidget> window(main);
         NickelModManager::later(this, 2000, [this, window] {
@@ -416,8 +443,8 @@ class Controller final : public QObject {
 };
 } // namespace
 
-void startController(ModStore *store, StartReport report, const QString &self,
+void startController(ModStore *store, const QString &self,
                      const QString &storage, std::function<void()> homeReady) {
-    new Controller(store, std::move(report), self, storage, std::move(homeReady));
+    new Controller(store, self, storage, std::move(homeReady));
 }
 } // namespace NickelModManager
