@@ -583,6 +583,7 @@ void refusesChangedCopiesAndDamagedState() {
     CHECK(find(store, "libprobe.so") && find(store, "libprobe.so")->enabled);
     CHECK(!NickelModManager::validModFilename("../libx.so") && !NickelModManager::validModFilename(".libx.so.nmm-part"));
     CHECK(NickelModManager::modDisplayName("libnickelclock.so") == "NickelClock");
+    CHECK(NickelModManager::modDisplayName("libnickeladb.so") == "NickelADB");
     CHECK(NickelModManager::modDisplayName("libsomething.so") == "something" && NickelModManager::modDisplayName("other.so") == "other");
 }
 }

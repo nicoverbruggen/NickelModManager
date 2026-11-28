@@ -40,6 +40,7 @@ QString modDisplayName(const QString &file) {
         {"libbokopds.so", "BokOPDS"},
         {"libnkpm.so", "kpm"},
         {"libcustomnotebooktemplates.so", "KoboNotebookPlus templates"},
+        {"libnickeladb.so", "NickelADB"},
     };
     if (known.contains(file)) {
         return known.value(file);
