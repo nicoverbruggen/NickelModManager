@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QPair>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -40,6 +41,9 @@ class UpdateHook {
     // Returns false with error set on failure, without undoing earlier writes.
     bool refresh(const QStringList &libraries, QString &error);
 
+    // invalidate withdraws the current package without changing the preference.
+    bool invalidate(QString &error);
+
     // script returns the embedded shutdown script.
     static QByteArray script();
 
@@ -53,10 +57,10 @@ class UpdateHook {
     bool writeInitScript(QString &error);
     bool writeShutdownLinks(QString &error);
     PackageEntries packageEntries(const QStringList &libraries) const;
-    QByteArray packageManifest(const PackageEntries &entries) const;
-    bool packageIsCurrent(const QByteArray &manifest, QString &error) const;
+
+    bool packageIsCurrent(const QByteArray &manifest) const;
     bool
-    writeRestorePackage(const PackageEntries &entries, const QByteArray &manifest, QString &error);
+    writeRestorePackage(const PackageEntries &entries, const QByteArray &manifest, const QHash<QString, QByteArray> &digests, QString &error);
     // Check ownership before writing or removing any system entry. The user
     // preference lives in storage, separately from whether entries exist.
     bool install(QString &error);

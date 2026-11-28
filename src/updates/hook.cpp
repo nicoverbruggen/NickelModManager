@@ -3,13 +3,14 @@
 #include "compat.h"
 #include "mods/files.h"
 #include "restore_hook.h"
-#include <QDateTime>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -49,6 +50,35 @@ bool save(const QString &path, const QByteArray &bytes, QString &error) {
         return false;
     }
     return true;
+}
+// User storage can contain oversized or non-regular replacement files. Open
+// the entry itself and cap the read even if the file grows after fstat.
+bool matchesRecord(const QString &path, const QByteArray &expected) {
+    const int fd = open(nativePath(path).constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    QFile file;
+    if (!file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+        close(fd);
+        return false;
+    }
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size != expected.size()) {
+        return false;
+    }
+    const QByteArray bytes = file.read(qint64(expected.size()) + 1);
+    return file.error() == QFile::NoError && bytes == expected;
+}
+// Archives contain multiple libraries and can exceed the per-library limit.
+QByteArray archiveHash(const QString &path) {
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!isRegularFile(path) || !file.open(QIODevice::ReadOnly) || !hash.addData(&file) ||
+        file.error() != QFile::NoError) {
+        return {};
+    }
+    return hash.result().toHex();
 }
 } // namespace
 
@@ -233,7 +263,7 @@ bool UpdateHook::refresh(const QStringList &libraries, QString &error) {
         return true;
     }
     if (!supported()) {
-        if (!uninstall(error)) {
+        if (!invalidate(error) || !uninstall(error)) {
             return false;
         }
         error = "This firmware's update scripts are not the ones NickelModManager knows.";
@@ -246,9 +276,25 @@ bool UpdateHook::refresh(const QStringList &libraries, QString &error) {
         return false;
     }
     const PackageEntries entries = packageEntries(libraries);
-    const QByteArray manifest = packageManifest(entries);
-    if (!packageIsCurrent(manifest, error)) {
-        if (!writeRestorePackage(entries, manifest, error)) {
+    QByteArray manifest;
+    QHash<QString, QByteArray> digests;
+    for (const auto &entry : entries) {
+        const QByteArray digest = hashFile(entry.second, error).toLatin1();
+        if (digest.isEmpty() || digests.contains(entry.first)) {
+            if (!digest.isEmpty()) {
+                error = "Duplicate restore input: " + entry.first;
+            }
+            QString cleanupError;
+            if (!invalidate(cleanupError)) {
+                error += "\n" + cleanupError;
+            }
+            return false;
+        }
+        digests.insert(entry.first, digest);
+        manifest += digest + ' ' + entry.first.toUtf8() + '\n';
+    }
+    if (!packageIsCurrent(manifest)) {
+        if (!invalidate(error) || !writeRestorePackage(entries, manifest, digests, error)) {
             return false;
         }
     }
@@ -264,41 +310,50 @@ UpdateHook::PackageEntries UpdateHook::packageEntries(const QStringList &librari
     return entries;
 }
 
-// Compare input names, sizes and modification times to avoid rewriting a
-// package whose inputs are unchanged. packageIsCurrent also checks its hash.
-QByteArray UpdateHook::packageManifest(const PackageEntries &entries) const {
-    QByteArray manifest;
-    for (const auto &entry : entries) {
-        const QFileInfo file(entry.second);
-        manifest += entry.first.toUtf8() + ' ' + QByteArray::number(file.size()) + ' ' +
-                    QByteArray::number(file.lastModified().toMSecsSinceEpoch()) + '\n';
+bool UpdateHook::invalidate(QString &error) {
+    const QString path = storage_ + "/restore/Kobo.tgz.sha256";
+    if (unlink(nativePath(path).constData()) && errno != ENOENT) {
+        error = path + ": " + systemError();
+        return false;
     }
-    return manifest;
+    syncDirectory(QFileInfo(path).absolutePath());
+    return true;
 }
 
-bool UpdateHook::packageIsCurrent(const QByteArray &manifest, QString &error) const {
+bool UpdateHook::packageIsCurrent(const QByteArray &manifest) const {
     const QString restore = storage_ + "/restore";
-    QFile last(restore + "/manifest"), recorded(restore + "/Kobo.tgz.sha256");
-    return last.open(QIODevice::ReadOnly) && last.readAll() == manifest &&
-           recorded.open(QIODevice::ReadOnly) &&
-           hashFile(restore + "/Kobo.tgz", error) ==
-               QString::fromLatin1(recorded.readAll().trimmed());
+    if (!matchesRecord(restore + "/manifest", manifest) ||
+        !matchesRecord(restore + "/manager.sha256", manifest.left(64) + '\n')) {
+        return false;
+    }
+    const QByteArray package = archiveHash(restore + "/Kobo.tgz");
+    const QByteArray digest = QCryptographicHash::hash(manifest, QCryptographicHash::Sha256).toHex();
+    return !package.isEmpty() &&
+           matchesRecord(restore + "/Kobo.tgz.sha256", package + '\n') &&
+           matchesRecord(restore + "/manifest.sha256", digest + ' ' + package + '\n');
 }
 
 // Write the package checksum last. The shutdown script must not accept a new
 // package until both its manager checksum and manifest have been saved.
 bool UpdateHook::writeRestorePackage(const PackageEntries &entries,
                                      const QByteArray &manifest,
+                                     const QHash<QString, QByteArray> &digests,
                                      QString &error) {
     const QString restore = storage_ + "/restore";
-    const QString manager = hashFile(self_, error);
-    if (manager.isEmpty() || !writePackage(restore + "/Kobo.tgz", entries, error)) {
+    const QByteArray manager = digests.value(entries.first().first);
+    if (manager.isEmpty() || !writePackage(restore + "/Kobo.tgz", entries, error, &digests)) {
         return false;
     }
-    const QString package = hashFile(restore + "/Kobo.tgz", error);
-    if (package.isEmpty() || !save(restore + "/manager.sha256", manager.toLatin1() + "\n", error) ||
+    const QByteArray package = archiveHash(restore + "/Kobo.tgz");
+    if (package.isEmpty()) {
+        error = "Could not hash the restore package.";
+        return false;
+    }
+    const QByteArray manifestDigest = QCryptographicHash::hash(manifest, QCryptographicHash::Sha256).toHex();
+    if (!save(restore + "/manager.sha256", manager + "\n", error) ||
         !save(restore + "/manifest", manifest, error) ||
-        !save(restore + "/Kobo.tgz.sha256", package.toLatin1() + "\n", error)) {
+        !save(restore + "/manifest.sha256", manifestDigest + ' ' + package + '\n', error) ||
+        !save(restore + "/Kobo.tgz.sha256", package + "\n", error)) {
         return false;
     }
     return true;

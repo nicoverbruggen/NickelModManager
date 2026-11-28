@@ -43,7 +43,7 @@ class Manager final : public QDialog {
     enum class Restore { Available, Unknown, NotNeeded };
 
     // setRestore updates the setting without calling restoreToggled.
-    void setRestore(Restore mode, bool on);
+    void setRestore(Restore mode, bool on, const QString &error = {});
 
     // setManager updates the library filename and formatted date on the details page.
     void setManager(const QString &file, const QString &built);

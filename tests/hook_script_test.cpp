@@ -95,8 +95,17 @@ struct Fixture {
         package = read(restore() + "/Kobo.tgz");
         write(restore() + "/Kobo.tgz.sha256", hash(restore() + "/Kobo.tgz").toLatin1() + '\n');
         write(restore() + "/manager.sha256", hash(manager()).toLatin1() + '\n');
+        write(restore() + "/manifest", hash(manager()).toLatin1() + " imageformats/libnickelmm.so\n");
+        recordManifest();
+        write(state() + "/uninstall", "keep");
         write(path("/mounted"), "");
         write(path("/boot-target"), "7\n");
+    }
+
+    void recordManifest() {
+        write(restore() + "/manifest.sha256",
+              hash(restore() + "/manifest").toLatin1() + ' ' +
+              hash(restore() + "/Kobo.tgz").toLatin1() + '\n');
     }
 
     QString preparePath(const QString &relative) {
@@ -361,6 +370,42 @@ void deadlineStopsWorkerBeforeItsGroupExists() {
 void refusesUnsafeRestoration() {
     {
         Fixture fixture;
+        write(fixture.restore() + "/manager.sha256", hash(fixture.manager()).toLatin1() + "\n\n");
+        fixture.skipped(fixture.run(), "NickelModManager is missing");
+    }
+    {
+        Fixture fixture;
+        write(fixture.manager() + ".failsafe", "parked");
+        fixture.skipped(fixture.run(), "mod has a failsafe");
+    }
+    {
+        Fixture fixture;
+        QFile::remove(fixture.manager());
+        QFile::remove(fixture.restore() + "/manager.sha256");
+        fixture.skipped(fixture.run(), "NickelModManager is missing");
+    }
+    {
+        Fixture fixture;
+        write(QFileInfo(fixture.manager()).absolutePath() + "/libadded.so", "new mod");
+        fixture.skipped(fixture.run(), "installed mod selection changed");
+    }
+    for (const QByteArray &contents : {QByteArray(), QByteArray("replacement")}) {
+        Fixture fixture;
+        QString live = QFileInfo(fixture.manager()).absolutePath() + "/libtest.so";
+        write(live, "original");
+        QByteArray manifest = read(fixture.restore() + "/manifest") +
+                              hash(live).toLatin1() + " imageformats/libtest.so\n";
+        write(fixture.restore() + "/manifest", manifest);
+        fixture.recordManifest();
+        if (contents.isEmpty()) {
+            QFile::remove(live);
+        } else {
+            write(live, contents);
+        }
+        fixture.skipped(fixture.run(), "installed mod changed");
+    }
+    {
+        Fixture fixture;
         QDir(fixture.restore()).removeRecursively();
         fixture.skipped(fixture.run(), "restore after updates is off");
     }
@@ -394,6 +439,8 @@ void refusesUnsafeRestoration() {
         write(fixture.restore() + "/Kobo.tgz", "not gzip");
         write(fixture.restore() + "/Kobo.tgz.sha256",
               hash(fixture.restore() + "/Kobo.tgz").toLatin1() + '\n');
+        fixture.skipped(fixture.run(), "restore manifest changed");
+        fixture.recordManifest();
         fixture.skipped(fixture.run(), "restore package is damaged");
     }
 }

@@ -5,57 +5,55 @@
 #include <QSaveFile>
 #include <QStringList>
 #include <cstring>
+#include <zlib.h>
+#include <QCryptographicHash>
 
 namespace NickelModManager {
 namespace {
-bool save(const QString &path, const QByteArray &bytes, QString &error) {
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        error = path + ": " + file.errorString();
-        return false;
-    }
-    return true;
-}
-quint32 crc32(const QByteArray &data) {
-    // gzip's trailer uses CRC-32 of the uncompressed tar, not the Adler-32
-    // that qCompress supplies in its zlib stream.
-    static quint32 table[256];
-    static bool ready = false;
-    if (!ready) {
-        for (quint32 n = 0; n < 256; ++n) {
-            quint32 c = n;
-            for (int k = 0; k < 8; ++k) {
-                c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-            }
-            table[n] = c;
+// Stream gzip output so the combined size of several libraries does not
+// determine how much memory Nickel needs to prepare their restore package.
+class GzipWriter {
+  public:
+    explicit GzipWriter(QIODevice &output) : output_(output) {}
+    ~GzipWriter() {
+        if (initialized_) {
+            deflateEnd(&stream_);
         }
-        ready = true;
     }
-    quint32 c = 0xffffffffu;
-    for (const char byte : data) {
-        c = table[(c ^ quint8(byte)) & 0xff] ^ (c >> 8);
+    bool start() {
+        initialized_ = deflateInit2(&stream_, 6, Z_DEFLATED, 15 + 16, 8,
+                                    Z_DEFAULT_STRATEGY) == Z_OK;
+        return initialized_;
     }
-    return c ^ 0xffffffffu;
-}
-void little(QByteArray &out, quint32 value) {
-    for (int shift = 0; shift < 32; shift += 8) {
-        out.append(char((value >> shift) & 0xff));
+    bool append(const QByteArray &bytes, bool finish = false) {
+        stream_.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(bytes.constData()));
+        stream_.avail_in = bytes.size();
+        do {
+            unsigned char compressed[32768];
+            stream_.next_out = compressed;
+            stream_.avail_out = sizeof compressed;
+            const int result = deflate(&stream_, finish ? Z_FINISH : Z_NO_FLUSH);
+            if (result != Z_OK && result != Z_STREAM_END) {
+                return false;
+            }
+            const int count = sizeof compressed - stream_.avail_out;
+            if (output_.write(reinterpret_cast<const char *>(compressed), count) != count) {
+                return false;
+            }
+            if (result == Z_STREAM_END) {
+                break;
+            }
+        } while (stream_.avail_in || finish);
+        return true;
     }
-}
-// qCompress returns a length prefix and zlib stream. gzip uses the same
-// deflate bytes with its own header, CRC-32 and uncompressed-length trailer.
-QByteArray gzipArchive(const QByteArray &tar) {
-    const QByteArray zlib = qCompress(tar, 6);
-    QByteArray gzip("\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03", 10);
-    gzip += zlib.mid(6, zlib.size() - 10);
-    little(gzip, crc32(tar));
-    little(gzip, quint32(tar.size()));
-    return gzip;
-}
+  private:
+    QIODevice &output_;
+    z_stream stream_{};
+    bool initialized_ = false;
+};
 
 // One ustar header block, owned by root.
-QByteArray header(const QString &name, qint64 size, qint64 mtime, bool directory) {
+QByteArray header(const QString &name, qint64 size, qint64 mtime, bool directory, char type = '0') {
     QByteArray block(512, '\0');
     const auto put = [&block](int offset, const QByteArray &value) {
         memcpy(block.data() + offset, value.constData(), size_t(value.size()));
@@ -63,7 +61,7 @@ QByteArray header(const QString &name, qint64 size, qint64 mtime, bool directory
     const auto octal = [](qint64 value, int width) {
         return QByteArray::number(value, 8).rightJustified(width - 1, '0');
     };
-    put(0, name.toUtf8().left(99));
+    put(0, name.toUtf8());
     put(100, octal(0755, 8));
     put(108, octal(0, 8));
     put(116, octal(0, 8));
@@ -71,7 +69,7 @@ QByteArray header(const QString &name, qint64 size, qint64 mtime, bool directory
     put(136, octal(mtime, 12));
     // ustar computes the header checksum with this field filled with spaces.
     put(148, QByteArray(8, ' '));
-    block[156] = directory ? '5' : '0';
+    block[156] = directory ? '5' : type;
     put(257, QByteArray("ustar\0"
                         "00",
                         8));
@@ -87,33 +85,75 @@ QByteArray header(const QString &name, qint64 size, qint64 mtime, bool directory
 } // namespace
 
 bool writePackage(const QString &target, const QVector<QPair<QString, QString>> &entries,
-                  QString &error) {
-    // Build the archive in memory, then replace the output with QSaveFile.
-    // The device installer expects paths relative to /usr/local/Kobo.
-    QByteArray tar;
+                  QString &error, const QHash<QString, QByteArray> *expected) {
+    QSaveFile output(target);
+    output.setDirectWriteFallback(false);
+    GzipWriter writer(output);
+    error = "Could not write restore archive " + target;
+    if (!output.open(QIODevice::WriteOnly) || !writer.start()) {
+        return false;
+    }
     QStringList folders;
     for (const auto &entry : entries) {
         const QString folder = entry.first.section('/', 0, -2);
+        const qint64 mtime = QFileInfo(entry.second).lastModified().toMSecsSinceEpoch() / 1000;
+        if (folder.toUtf8().size() >= 100 || entry.first.toUtf8().size() > 255) {
+            error = "Restore archive path is too long: " + entry.first;
+            return false;
+        }
         if (!folder.isEmpty() && !folders.contains(folder)) {
             folders << folder;
-            tar += header(folder + "/", 0,
-                          QFileInfo(entry.second).lastModified().toMSecsSinceEpoch() / 1000, true);
+            if (!writer.append(header(folder + "/", 0, mtime, true))) {
+                return false;
+            }
+        }
+
+        // BusyBox tar accepts GNU long-name records for basenames that do
+        // not fit ustar, including valid mod filenames over 100 bytes.
+        const QByteArray name = entry.first.toUtf8();
+        QString shortName = entry.first;
+        if (name.size() > 100) {
+            const QByteArray longName = name + '\0';
+            if (!writer.append(header("././@LongLink", longName.size(), mtime, false, 'L')) ||
+                !writer.append(longName.leftJustified(512, '\0'))) {
+                return false;
+            }
+            shortName = "long-name";
         }
         QFile file(entry.second);
         if (!file.open(QIODevice::ReadOnly)) {
             error = entry.second + ": " + file.errorString();
             return false;
         }
-        const QByteArray bytes = file.readAll();
-        // The archive keeps the file time, so the build date survives.
-        tar += header(entry.first, bytes.size(),
-                      QFileInfo(entry.second).lastModified().toMSecsSinceEpoch() / 1000, false);
-        tar += bytes;
-        // Every member ends on a 512-byte tar block boundary.
-        tar += QByteArray((512 - bytes.size() % 512) % 512, '\0');
+        const qint64 size = file.size();
+        if (size < 0 || size > 32 * 1024 * 1024 || !writer.append(header(shortName, size, mtime, false))) {
+            return false;
+        }
+        QCryptographicHash digest(QCryptographicHash::Sha256);
+        qint64 remaining = size;
+        while (remaining > 0) {
+            const QByteArray bytes = file.read(qMin<qint64>(65536, remaining));
+            if (bytes.isEmpty() || !writer.append(bytes)) {
+                error = "Could not package " + entry.second;
+                return false;
+            }
+            digest.addData(bytes);
+            remaining -= bytes.size();
+        }
+        if (!file.atEnd() || file.error() != QFile::NoError ||
+            (expected && expected->value(entry.first) != digest.result().toHex())) {
+            error = "Restore input changed: " + entry.second;
+            return false;
+        }
+        const int padding = (512 - size % 512) % 512;
+        if (padding && !writer.append(QByteArray(padding, '\0'))) {
+            return false;
+        }
     }
-    // Two empty blocks terminate the archive, including an empty package.
-    tar += QByteArray(1024, '\0');
-    return save(target, gzipArchive(tar), error);
+    if (!writer.append(QByteArray(1024, '\0'), true) || !output.commit()) {
+        return false;
+    }
+    error.clear();
+    return true;
 }
 } // namespace NickelModManager

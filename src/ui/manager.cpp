@@ -397,13 +397,15 @@ void Manager::setManager(const QString &file, const QString &built) {
     built_->setText(built.isEmpty() ? "Unknown" : built);
 }
 
-void Manager::setRestore(Restore mode, bool on) {
+void Manager::setRestore(Restore mode, bool on, const QString &error) {
     // setChecked changes presentation without emitting the clicked signal,
     // so refreshing the setting does not call the persistence callback.
-    const QString note = mode == Restore::Available
-                              ? "Keeps mods installed after system updates. If you turn this off, "
-                                "system updates remove your mods and you need to reinstall them. "
-                                "Turning this off is not recommended."
+    const bool failed = mode == Restore::Available && on && !error.isEmpty();
+    const QString note = failed ? "Could not prepare the restore package. " + error
+                          : mode == Restore::Available
+                              ? "Automatically reinstalls the manager and enabled mods after an update. "
+                                "If this is off, reinstalling the manager yourself can still restore "
+                                "previously enabled mods."
                           : mode == Restore::Unknown
                               ? "Not available: this firmware's update scripts are not the ones "
                                 "NickelModManager knows."
@@ -412,11 +414,12 @@ void Manager::setRestore(Restore mode, bool on) {
     // Only this explanatory paragraph uses rich text, for a wider line height.
     // Escape the text so future wording cannot become markup.
     restoreNote_->setText("<p style=\"margin:0;line-height:125%;\">" + note.toHtmlEscaped() + "</p>");
-    card_->setDetail(mode == Restore::NotNeeded ? "System updates do not affect mods"
+    card_->setDetail(failed ? "Could not prepare the restore package"
+                     : mode == Restore::NotNeeded ? "System updates do not affect mods"
                      : mode == Restore::Unknown ? "Restoring mods after system updates is unavailable"
                      : on                       ? "Mods are restored after system updates"
                                                 : "Mods are removed after system updates");
-    card_->setWarning(mode == Restore::Available && !on);
+    card_->setWarning(mode == Restore::Available && (!on || failed));
     restoreToggle_->setVisible(mode != Restore::NotNeeded);
     restoreLock_->setVisible(mode == Restore::NotNeeded);
     restoreToggle_->setEnabled(mode == Restore::Available);

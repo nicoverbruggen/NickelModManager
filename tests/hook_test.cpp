@@ -1,5 +1,6 @@
 // Checks the shutdown hook's files in a temporary system and user storage.
 #include "updates/hook.h"
+#include "updates/package.h"
 #include "mods/files.h"
 #include <QDateTime>
 #include <QDir>
@@ -121,6 +122,65 @@ void installsAndPackages() {
     CHECK(!QFileInfo::exists(system.storage() + "/restore-off"));
 }
 
+void refreshUsesContentAndWithdrawsFailedSelections() {
+    System system;
+    auto hook = system.hook();
+    QString error;
+    const QString file = system.storage() + "/mods/libnm.so";
+    const QString restore = system.storage() + "/restore/";
+    CHECK(hook.refresh({file}, error));
+    const QByteArray original = read(restore + "Kobo.tgz");
+    write(file, "next");
+    struct utimbuf times = {1700000000, 1700000000};
+    utime(QFile::encodeName(file).constData(), &times);
+    CHECK(hook.refresh({file}, error));
+    CHECK(read(restore + "Kobo.tgz") != original);
+    write(restore + "manager.sha256", QByteArray(1024 * 1024, 'x'));
+    CHECK(hook.refresh({file}, error));
+    CHECK(read(restore + "manager.sha256").size() == 65);
+    CHECK(QFile::remove(file));
+    CHECK(!hook.refresh({file}, error));
+    CHECK(!QFile::exists(restore + "Kobo.tgz.sha256"));
+}
+
+// Repeating a random-looking block larger than deflate's 32 KiB window
+// keeps the combined archive above the per-library limit.
+void archivesLargerThanOneLibrary() {
+    System system;
+    QByteArray block(65536, 0);
+    quint32 state = 1;
+    for (int i = 0; i < block.size(); ++i) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        block[i] = char(state);
+    }
+    const QByteArray bytes = block.repeated(264);
+    const QString first = system.storage() + "/mods/liba.so";
+    const QString second = system.storage() + "/mods/libb.so";
+    write(first, bytes);
+    write(second, bytes);
+    QString error;
+    auto hook = system.hook();
+    CHECK(hook.refresh({first, second}, error));
+    CHECK(QFileInfo(system.storage() + "/restore/Kobo.tgz").size() > 32 * 1024 * 1024);
+    CHECK(read(system.storage() + "/restore/Kobo.tgz.sha256").size() == 65);
+}
+
+void longNamesAndChangedInputs() {
+    System system;
+    const QString name = "imageformats/" + QString(120, 'a') + ".so";
+    const QString path = system.storage() + "/restore.tgz";
+    QString error;
+    CHECK(NickelModManager::writePackage(path, {{name, system.self()}}, error));
+    QTemporaryDir out;
+    CHECK(run("tar", {"-xzf", path, "-C", out.path()}) != "FAILED");
+    CHECK(read(out.path() + "/" + name) == "manager");
+    QHash<QString, QByteArray> wrongDigest{{name, "different"}};
+    const QByteArray previous = read(path);
+    CHECK(!NickelModManager::writePackage(path, {{name, system.self()}}, error, &wrongDigest));
+    CHECK(read(path) == previous);
+}
 void refusesWhatIsNotOurs() {
     System system;
     write(system.root() + "/etc/init.d/nickelmodmanager", "#!/bin/sh\nsomeone else\n");
@@ -158,6 +218,9 @@ int main() {
     CHECK(run("sleep", {"0"}) != "FAILED");
     CHECK(run("sleep", {"1"}, 50) == "FAILED");
     installsAndPackages();
+    refreshUsesContentAndWithdrawsFailedSelections();
+    longNamesAndChangedInputs();
+    archivesLargerThanOneLibrary();
     refusesWhatIsNotOurs();
     contractMatchesScript();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }

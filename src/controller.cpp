@@ -72,7 +72,7 @@ class Controller final : public QObject {
     // process. Turning a mod on clears its parked flag and note in the store,
     // but the row stays under Failed to load until the next start.
     QSet<QString> retrying_;
-    QString self_;
+    QString self_, restoreError_;
     std::function<void()> homeReady_;
     // WA_DeleteOnClose destroys the dialog. QPointer clears the reference
     // automatically so a later opening cannot reuse a deleted window.
@@ -129,8 +129,8 @@ class Controller final : public QObject {
         }
 
         store_->rescan();
+        refreshHook();
         showManager();
-        showRestore();
         manager_->setRows(rows(), store_->pendingChanges());
         manager_->showMaximized();
         manager_->raise();
@@ -157,8 +157,7 @@ class Controller final : public QObject {
         manager_->restart = [this] { requestRestart(); };
     }
 
-    // Refresh the package only after a successful state change. Always refresh
-    // the visible rows because a failed operation can still have changed files.
+    // A failed operation can still change files. Recheck the archive and rows.
     void changeModEnabled(const QString &file, bool enabled) {
         QString error;
         // Check before the change, which clears the parked flag in the store.
@@ -172,17 +171,24 @@ class Controller final : public QObject {
             if (retrying) {
                 retrying_.insert(file);
             }
-            refreshHook();
         }
+        refreshHook();
         manager_->setRows(rows(), store_->pendingChanges());
     }
 
     void changeRestoreEnabled(bool enabled) {
         QString error;
-        if (!hook_ || !hook_->setEnabled(enabled, store_->keptOn(), error)) {
+        QStringList libraries;
+        if (!hook_) {
+            return;
+        }
+        if ((enabled && !restoreLibraries(libraries, error)) ||
+            !hook_->setEnabled(enabled, libraries, error)) {
+            restoreError_ = error;
             syslog(LOG_ERR, "NickelModManager: restore after updates: %s", qPrintable(error));
             manager_->showNotice("Change not saved", error.left(512));
         } else {
+            restoreError_.clear();
             syslog(LOG_INFO, "NickelModManager: restore after updates turned %s",
                    enabled ? "on" : "off");
         }
@@ -198,24 +204,39 @@ class Controller final : public QObject {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         using Restore = NickelModManager::ui::Manager::Restore;
         manager_->setRestore(hook_ && hook_->supported() ? Restore::Available : Restore::Unknown,
-                             hook_ && hook_->enabled());
+                             hook_ && hook_->enabled(), restoreError_);
 #else
         // Firmware 4.x updates keep the plugin folder.
         manager_->setRestore(NickelModManager::ui::Manager::Restore::NotNeeded, false);
 #endif
     }
+    bool restoreLibraries(QStringList &libraries, QString &error) {
+        if (store_->keptOn(libraries, error)) {
+            return true;
+        }
+        QString cleanupError;
+        if (!hook_->invalidate(cleanupError)) {
+            error += "\n" + cleanupError;
+        }
+        return false;
+    }
     // Rebuilds the restore package after a change, and puts back the
     // shutdown entries that a full firmware update removed.
     void refreshHook() {
         if (!hook_ || !hook_->enabled()) {
+            showRestore();
             return;
         }
         QString error;
-        if (hook_->refresh(store_->keptOn(), error)) {
+        QStringList libraries;
+        if (restoreLibraries(libraries, error) && hook_->refresh(libraries, error)) {
+            restoreError_.clear();
             syslog(LOG_INFO, "NickelModManager: restore package ready");
         } else {
+            restoreError_ = error;
             syslog(LOG_ERR, "NickelModManager: restore after updates: %s", qPrintable(error));
         }
+        showRestore();
     }
     // Show a notice first, so the screen does not simply freeze while the device
     // shuts down. E-ink needs a moment to draw it before the reboot begins.

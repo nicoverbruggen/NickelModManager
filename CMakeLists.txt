@@ -19,6 +19,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 set(QT Qt${NICKELMODMANAGER_QT})
 find_package(${QT} REQUIRED COMPONENTS Core)
+find_package(ZLIB REQUIRED)
 set(WARNINGS -Wall -Wextra -Werror)
 include(CTest)
 option(NICKELMODMANAGER_PLUGINS "Build the NickelModManager plugin" ON)
@@ -37,7 +38,7 @@ add_library(nmmstore STATIC
     src/mods/mod.cpp src/mods/files.cpp src/mods/persistence.cpp src/mods/store.cpp
     src/entrypoint/lifecycle.cpp
     src/updates/hook.cpp src/updates/package.cpp "${CMAKE_CURRENT_BINARY_DIR}/restore_hook.h")
-target_link_libraries(nmmstore PUBLIC ${QT}::Core ${CMAKE_DL_LIBS})
+target_link_libraries(nmmstore PUBLIC ${QT}::Core ${CMAKE_DL_LIBS} ZLIB::ZLIB)
 target_include_directories(nmmstore PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(nmmstore PRIVATE ${WARNINGS})
 

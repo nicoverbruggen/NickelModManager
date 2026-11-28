@@ -77,11 +77,33 @@ log() {
     [ -d "$state" ] && [ ! -L "$state/restore.log" ] || return 0
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) hook: $*" >> "$state/restore.log"
 }
-hash() { sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1; }
+hash() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    local value
+    value=$(sha256sum "$1" 2>/dev/null) || return 1
+    value=${value%% *}
+    [[ $value =~ ^[a-f0-9]{64}$ ]] || return 1
+    printf '%s' "$value"
+}
+# Each checksum file contains one fixed-length line. Reject extra bytes,
+# symlinks and incomplete writes before using its contents.
+record() {
+    local length=$2
+    [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %s "$1")" = "$((length + 1))" ] || return 1
+    local value
+    IFS= read -r -n "$((length + 1))" value < "$1" && [ "${#value}" -eq "$length" ] || return 1
+    printf '%s' "$value"
+}
+matches() {
+    local digest
+    [[ $2 =~ ^[a-f0-9]{64}$ ]] && digest=$(hash "$1") && [ "$digest" = "$2" ]
+}
 skip() { log "SKIP $*"; exit 0; }
 
 # The preference marker wins even if a previous cleanup left a package behind.
-[ ! -e "$state/restore-off" ] && [ -d "$restore" ] && [ ! -L "$restore" ] || skip "restore after updates is off"
+[ -f "$state/uninstall" ] && [ ! -L "$state/uninstall" ] &&
+[ ! -e "$state/uninstall-now" ] && [ ! -L "$state/uninstall-now" ] || skip "uninstall requested"
+[ ! -e "$state/restore-off" ] && [ ! -L "$state/restore-off" ] && [ -d "$restore" ] && [ ! -L "$restore" ] || skip "restore after updates is off"
 
 # The stock scripts this relies on, as shipped by 5.18 and 6.0. Unfamiliar
 # scripts may run the update differently, so they disable the hook.
@@ -135,13 +157,41 @@ esac
 [ $((selected)) -eq $((recovery)) ] || skip "boot target is not recovery"
 
 # The manager must still be installed as it was when it made the package.
-[ "$(hash "$root/usr/local/Kobo/imageformats/libnickelmm.so")" = "$(cat "$restore/manager.sha256" 2>/dev/null)" ] ||
+plugins=$root/usr/local/Kobo/imageformats
+matches "$plugins/libnickelmm.so" "$(record "$restore/manager.sha256" 64)" ||
     skip "NickelModManager is missing, changed or parked"
 # Preserve user-staged packages, including a dangling symlink at that path.
 [ -e "$kobo/Kobo.tgz" ] || [ -L "$kobo/Kobo.tgz" ] && skip "an existing Kobo.tgz is kept"
 package=$restore/Kobo.tgz
 [ -f "$package" ] && [ ! -L "$package" ] || skip "no restore package"
-[ "$(hash "$package")" = "$(cat "$restore/Kobo.tgz.sha256" 2>/dev/null)" ] || skip "restore package changed"
+package_hash=$(record "$restore/Kobo.tgz.sha256" 64)
+matches "$package" "$package_hash" || skip "restore package changed"
+# Compare the selection to the live plugin directory. A saved copy may
+# survive an external removal, replacement or failed startup.
+pair=$(record "$restore/manifest.sha256" 129) &&
+[ "${pair#* }" = "$package_hash" ] &&
+matches "$restore/manifest" "${pair%% *}" || skip "restore manifest changed"
+selected_mods=' '
+# A valid digest and archive member together fit in 209 ASCII bytes.
+while IFS=' ' read -r -n 210 digest member; do
+    name=${member#imageformats/}
+    [[ $member = imageformats/"$name" && $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,126}[.]so$ ]] ||
+        skip "invalid restore manifest"
+    matches "$plugins/$name" "$digest" || skip "installed mod changed: $name"
+    for held in "$plugins/$name.failsafe" "$plugins/../$name.failsafe"; do
+        [ ! -e "$held" ] && [ ! -L "$held" ] || skip "mod has a failsafe: $name"
+    done
+    if [ "$name" != libnickelmm.so ]; then
+        matches "$state/mods/$name" "$digest" || skip "saved mod changed: $name"
+    fi
+    selected_mods+="$name "
+done < "$restore/manifest"
+for live in "$plugins"/*.so; do
+    name=${live##*/}
+    [[ $name != libkimg.so && $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,126}[.]so$ ]] || continue
+    [ -f "$live" ] && [ ! -L "$live" ] || continue
+    [[ $selected_mods = *" $name "* ]] || skip "installed mod selection changed"
+done
 gunzip -t "$package" 2>/dev/null || skip "restore package is damaged"
 
 # Nothing else writes .kobo during shutdown, so the check before the rename
@@ -150,7 +200,7 @@ part=$kobo/.Kobo.tgz.nickelmodmanager
 # ota recognizes Kobo.tgz. Keep the incomplete copy under another name until
 # its bytes match the prepared package and the filesystem has been synced.
 rm -f "$part"
-if cp "$package" "$part" && sync && [ "$(hash "$part")" = "$(cat "$restore/Kobo.tgz.sha256")" ] &&
+if cp "$package" "$part" && sync && matches "$part" "$package_hash" &&
     [ ! -e "$kobo/Kobo.tgz" ] && mv "$part" "$kobo/Kobo.tgz" && sync; then
     log "QUEUED Kobo.tgz with NickelModManager and the mods that are on"
 else
