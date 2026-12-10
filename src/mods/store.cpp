@@ -207,10 +207,7 @@ StartReport ModStore::start() {
     return report;
 }
 
-// Both startup and rescan must find the two NickelHook failsafe locations as
-// well as libraries the linker already loaded from plugins_ even if a mod's
-// own bootstrap temporarily renamed its file outside the plugin folder.
-// Keep basenames here; each caller checks whether a candidate is manageable.
+// Include both NickelHook failsafe locations when scanning installed files.
 QStringList ModStore::candidateLibraries() const {
     QStringList candidates = QDir(plugins_).entryList(
         {"*.so"}, QDir::Files | QDir::NoSymLinks | QDir::Hidden, QDir::Name);
@@ -220,7 +217,6 @@ QStringList ModStore::candidateLibraries() const {
             candidates << name.left(name.size() - 9);
         }
     }
-    candidates << loadedLibraries();
     candidates.removeDuplicates();
     return candidates;
 }
@@ -238,7 +234,9 @@ QString ModStore::savedLibraryPath(const QString &filename) const {
 }
 
 void ModStore::discoverStartupLibraries(StartReport &report) {
-    for (const auto &filename : candidateLibraries()) {
+    QStringList candidates = candidateLibraries() + loadedLibraries();
+    candidates.removeDuplicates();
+    for (const auto &filename : candidates) {
         recordStartupLibrary(filename, report);
     }
 }
@@ -302,6 +300,7 @@ bool ModStore::recordStartupLibrary(const QString &file, StartReport &report) {
             // enabled and loaded; rescan will refresh its backup once the file
             // returns to the plugin folder.
             Mod &mod = ensureMod(file);
+            mod.waitingForStartupFile = true;
             return recordStartupStatus(mod, false, report);
         }
         parked = !isLoaded(file);
@@ -447,6 +446,7 @@ void ModStore::rescanLibrary(const QString &file) {
     }
     refreshSavedLibrary(mod->file, path, hash, error);
     observe(*mod, path, hash);
+    mod->waitingForStartupFile = false;
     recordRescanStatus(*mod, held);
 }
 
@@ -473,6 +473,10 @@ void ModStore::recordRemovedLibraries(const QStringList &candidates) {
         if (!mod.enabled || candidates.contains(mod.file)) {
             continue;
         }
+        if (mod.waitingForStartupFile && isLoaded(mod.file)) {
+            continue;
+        }
+        mod.waitingForStartupFile = false;
         mod.enabled = false;
         mod.note = "Removed outside Manage Mods. Turn it on to put the kept copy back.";
     }
@@ -592,6 +596,7 @@ bool ModStore::restoreLibrary(Mod &mod, QString &error) {
 // Toggling cannot unload a library, so loaded remains the startup baseline.
 void ModStore::recordEnabledState(Mod &mod, bool enabled) {
     mod.enabled = enabled;
+    mod.waitingForStartupFile = false;
     mod.parked = false;
     mod.note.clear();
 }

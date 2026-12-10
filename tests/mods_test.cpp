@@ -293,7 +293,7 @@ void rescan() {
     Device device;
     device.write(device.plugins() + "/libnm.so", "menu");
     device.write(device.plugins() + "/libprobe.so", "probe");
-    auto store = device.store();
+    auto store = device.store("rev-1", true, [] { return QStringList{"libprobe.so"}; });
     store.start();
     device.write(device.plugins() + "/libnew.so", "new");
     QFile::remove(device.plugins() + "/libprobe.so");
@@ -302,6 +302,11 @@ void rescan() {
     CHECK(find(store, "libnew.so") && find(store, "libnew.so")->enabled && !find(store, "libnew.so")->loaded);
     CHECK(device.kept("libnew.so"));
     CHECK(!find(store, "libprobe.so")->enabled && !find(store, "libprobe.so")->note.isEmpty());
+    CHECK(find(store, "libprobe.so")->loaded);
+    QStringList kept;
+    QString error;
+    CHECK(store.keptOn(kept, error));
+    CHECK(kept == QStringList{device.storage() + "/mods/libnew.so"});
     CHECK(find(store, "libnm.so")->parked && !find(store, "libnm.so")->enabled);
     // The failsafe puts it back.
     QFile::rename(device.plugins() + "/libnm.so.failsafe", device.plugins() + "/libnm.so");
@@ -555,6 +560,13 @@ void loadedBootstrapMovedOutsidePlugins() {
     CHECK(upgradeReport.errors.isEmpty() && upgradeReport.restored.isEmpty());
     CHECK(!device.live(file) && QFile::exists(pending));
     CHECK(find(upgraded, file) && find(upgraded, file)->loaded && find(upgraded, file)->enabled);
+
+    // Once the bootstrap returns its file, a later unlink is an external removal.
+    CHECK(QFile::rename(pending, live));
+    upgraded.rescan();
+    CHECK(QFile::remove(live));
+    upgraded.rescan();
+    CHECK(find(upgraded, file)->loaded && !find(upgraded, file)->enabled);
 }
 
 void rescanPrunesRedundantSelections() {

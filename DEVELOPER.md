@@ -70,7 +70,7 @@ Switches stage changes in the process-lifetime store. Reopening the manager pres
 - **Turn on.** NickelModManager copies the kept file back through a temporary file one folder up, then links it into an empty destination. Qt 6 loads any file in a plugin folder, so a half-written copy must never sit there. It refuses a copy whose hash differs from the recorded one.
 - **Restart.** While a change waits, the footer shows Restart to apply and the number of changes. After confirmation the manager shows "Restarting now…", waits half a second so e-ink can draw it, applies the changes and runs `/sbin/reboot`.
 
-Opening the manager reads the plugin folder and NickelHook's failsafe again, so changes made while Nickel runs show up. A library that appears during the session loads at the next start. The check for a firmware update runs only when Nickel starts.
+Opening the manager reads the plugin folder and NickelHook's failsafe again, so changes made while Nickel runs show up. If a mod's bootstrap has already moved its library when the manager starts, the manager waits for the file to return. Once the manager has seen the installed file, removing it turns the mod off for the next start, even while Nickel still has it loaded. A library that appears during the session loads at the next start. The check for a firmware update runs only when Nickel starts.
 
 If a mod's own installer puts it back after it was turned off, it counts as on again. If a mod that was on disappears for any reason other than a full firmware update on 5.x or 6.x, something else removed it, such as its own uninstaller. NickelModManager then marks it off with a note and keeps its copy.
 

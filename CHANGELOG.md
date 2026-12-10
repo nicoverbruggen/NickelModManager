@@ -2,15 +2,36 @@
 
 ## v0.5
 
-- Added staged mod toggling: switching mods on or off is kept in memory until you choose **Restart to apply**, and toggling a mod back cancels the pending change.
-- Added optional `mod.manifest` support to show mod versions and edit declared boolean settings (with Kobo/Tolino conditions, conflict detection and restart tracking) directly from Manage Mods.
-- Added firmware update policies (**Stock**, **Always ask** and **No updates**) in the manager's Settings tab, with startup verification of Nickel's update interfaces.
-- Added permanent removal of inactive and failed-to-load mods (via the trash icon, press-and-hold on a row, or the mod's About tab), deleting saved and parked copies while keeping the mod's settings.
-- Refreshed the manager UI with **Settings** and **About** tabs, Phosphor icons, compact mod metadata, Kobo/Tolino software detection, About page pagination, 167 ppi scaling for Kobo Touch, and the right package name (`KoboRoot.tgz` vs `Kobo.tgz`) in the empty-list prompt.
-- Deferred mod discovery until Home is up and recognized already-loaded libraries whose startup bootstrap temporarily moves their file outside `imageformats/`.
-- Recognized `NickelADB` (`libnickeladb.so`) in the built-in mod name table.
-- Hardened backup verification, damaged-state recovery, duplicate failsafe handling, and manager uninstall when unrelated files remain in the restore directory.
-- Hardened Qt6 firmware restoration: streaming gzip archives with long-name support and packages over 32 MiB, `manifest.sha256` binding, and live/saved mod checks in the shutdown hook.
+### Control system updates
+
+- On supported firmware, including 4.38, open NickelModManager's *Settings* tab to choose how your eReader handles system updates:
+  - *Stock* installs automatic updates as usual.
+  - *Always ask* prompts you before installing an automatic update.
+  - *No updates* blocks automatic updates, while still letting you check for updates manually from your eReader's settings.
+
+### Mod settings and version info
+
+- Mods can now include a `mod.manifest` file to show their version and add toggle settings right inside *Manage Mods*.
+- Tap a mod to view its details or change its settings. The manager shows only the Kobo or Tolino settings that apply to your eReader.
+- The manager marks changes that need a restart, and warns you if a mod's config file changed elsewhere before you save.
+
+### Manage Mods improvements
+
+- Toggle multiple mods on or off before restarting. Tap *Restart to apply* when you are ready, or flip a switch back to cancel a pending change.
+- Permanently remove a disabled mod or one that failed to load by tapping its trash icon, holding its row, or choosing *Permanently remove mod* on its *About* tab. This deletes the manager's backup files for the mod while keeping the mod's own settings.
+- Updated *Manage Mods* with more compact mod rows, *Settings* and *About* tabs, and multi-page support on the *About* screen.
+- Added NickelADB to the list of recognized mod names.
+- Scaled controls to fit the Kobo Touch screen.
+- When no mods are installed, the empty screen now shows whether your firmware uses `KoboRoot.tgz` or `Kobo.tgz`.
+
+### Reliability and fixes
+
+- The manager waits for the Home screen before scanning for mods, so mods that temporarily move their files during startup are still recognized.
+- If you remove a mod with its own uninstaller while the eReader is running, reopening *Manage Mods* marks it off for the next restart and keeps your other mods in the firmware restore package.
+- The manager verifies saved mod copies before restoring them, recovers backed-up mods if its state file is damaged, and handles duplicate crash-recovery files.
+- Uninstalling NickelModManager leaves unrelated files in its restore folder untouched.
+- On supported 5.x and 6.x firmware, automatic mod restoration after system updates supports longer filenames and total package sizes over 32 MiB.
+- Before restoring mods after a firmware update, the manager checks that the restore package matches your currently enabled mods and saved backups.
 
 ## v0.3
 

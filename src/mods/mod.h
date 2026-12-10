@@ -14,6 +14,9 @@ struct Mod {
     // at startup count as loaded, even if Qt has not visited them yet. A mod
     // discovered later counts as loaded only if the linker has it in memory.
     bool loaded = false;
+    // This process loaded the library before startup discovery, but its file
+    // was already absent. Its bootstrap can return the file on a later scan.
+    bool waitingForStartupFile = false;
     QString note; // Reason for an automatic state change, shown in the manager.
     // NickelHook's failsafe holds the library without an active load. A
     // failsafe in progress during a successful start does not count as parked.
