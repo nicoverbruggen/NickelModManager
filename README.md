@@ -1,63 +1,52 @@
 # NickelModManager
 
-NickelModManager adds the **Manage Mods** item to Nickel's **More** tab. It lists installed mods and lets you turn them off and on. Toggles are kept in memory until you choose **Restart to apply**. Switching a mod back cancels its pending change. It keeps a copy of each mod on user storage, so a mod you turn off can be turned on again later.
-
-Tap a mod or its circular settings button to edit the settings it declares in a [mod manifest](docs/mod-manifest.md). The restart button shows when saved settings or mod changes need a restart. Hold a disabled mod’s row to permanently remove its saved copy while keeping its settings.
-
-On firmware 5.18 and 6.0, it can also automatically reinstall itself and enabled mods after supported firmware updates.
-
-The mod supports Kobo firmware 4.23 and higher, including up to Kobo OS 6 (beta). Tolino devices that have identical hardware to Kobo devices are also supported.
-
-> [!NOTE]
-> Older Android-based Tolino devices are not supported.
+NickelModManager adds **Manage Mods** to the **More** tab on Kobo and Tolino eReaders. Use its interface to turn mods on or off, edit their settings, and choose how your reader handles firmware updates.
 
 <p>
-    <kbd><img src="docs/more-menu.png" alt="Nickel's More menu with the Manage Mods entry" width="320"></kbd>
-    <kbd><img src="docs/manage-mods.png" alt="Manage Mods showing enabled and disabled mods" width="320"></kbd>
+    <a href="docs/manage-mods.png"><img src="docs/manage-mods.png" alt="Manage Mods with NickelHome enabled and NickelMenu disabled" width="320"></a>
+    <a href="docs/firmware-settings.png"><img src="docs/firmware-settings.png" alt="NickelModManager settings with the Stock update policy selected and mod restoration on" width="320"></a>
 </p>
 
-## Install
+## Install or upgrade
 
-Download the package for your firmware from the [latest release](https://github.com/nicoverbruggen/NickelModManager/releases/latest):
+Download the package for your firmware from the [latest release](https://github.com/nicoverbruggen/NickelModManager/releases/latest).
 
 | Firmware | Package |
 | --- | --- |
-| 4.23 or newer within 4.x | `KoboRoot.tgz` |
-| 5.18 or newer within 5.x | `Kobo.tgz` |
-| 6.0 | `Kobo.tgz` |
+| Kobo 4.x, starting with 4.23 | `KoboRoot.tgz` |
+| Kobo 6.x (tested with 6.1) | `Kobo.tgz` |
+| Tolino 5.18 or newer (Kobo-based hardware) | `Kobo.tgz` |
 
-Copy the package to `.kobo/` on the eReader, safely eject it and disconnect USB. Let the device finish installing. Use the package name as downloaded.
+Older Android-based Tolino readers are unsupported. 
 
-Tap **More** > **Manage Mods** to change which mods load at the next start. Mods are listed as enabled or disabled. A mod that failed to load has its own section, and turning it on again asks for confirmation first. NickelModManager itself cannot be turned off from this screen; its card at the top shows its update policy and restoration status, and opens its Settings and About tabs.
+Connect the reader by USB and copy the downloaded file into its `.kobo/` folder. Keep the original filename. Safely eject the reader, disconnect USB, and let the installation finish.
+    
+## Manage your mods
 
-To permanently remove a disabled mod from Manage Mods, tap its trash icon, hold its row or select **Permanently remove mod** from its About tab. Then confirm **Permanently remove**. This deletes the manager's saved copy and any parked startup copies. A failed mod can be removed without retrying it. The mod's own settings stay. If you just turned the mod off, restart first. To use the mod again, reinstall it.
-
-Mods can optionally supply a `mod.manifest` file to show their version. Mods without one keep working as before.
-
-Mod authors can read the [manifest format](docs/mod-manifest.md), including settings declarations, restart requirements and OS conditions.
-
-Ordinary NickelHook-based mods need no changes to work with the manager. Each mod remains responsible for its own compatibility checks and hooks.
+- Flip the switches for the mods you want to enable or disable, then choose **Restart to apply**. Flip a switch back before restarting to cancel that change. The manager keeps a saved copy of disabled mods so you can turn them on again.
+- Tap a mod to see its details and edit any settings its author provides. The restart button appears if a saved setting needs a restart.
+- To permanently remove a disabled mod, tap its trash icon and confirm. If you just turned it off, apply the change and restart first. Removal deletes the saved mod and keeps its settings. You can also remove a mod that failed to load, or turn it on to retry.
 
 ## Firmware updates
 
-On supported firmware, the manager’s Settings page offers Stock, Always ask and No updates. A manual update check allows one prompt under No updates. The policy applies during normal use; manual packages, system restores and recovery stay unchanged. See [supported versions and validation](DEVELOPER.md#update-policies).
+Tap **NickelModManager** at the top of the mod list to open its **Settings** tab. On supported firmware, **Stock** keeps the reader’s usual update behavior. **Always ask** prompts before an automatic update. **No updates** blocks background offers and still lets you check manually.
 
-On firmware 5.18 and 6.0, **Restore mods after system updates** is on by default. NickelModManager keeps a reinstall package on user storage and queues it as the device reboots into recovery for a full update. Kobo's updater installs that package before Nickel starts on the new firmware. The manager and enabled mod libraries are reinstalled; disabled mods stay off. Reinstalling a mod does not guarantee it will work with the new firmware.
+On supported 5.x and 6.x firmware, **Restore mods after system updates** is on by default. It reinstalls the manager and enabled mods after a full firmware update. Disabled mods stay off. Each mod still needs to support the new firmware. If you turn restoration off, you can reinstall the manager yourself to recover previously enabled mods. Firmware 4.x already keeps installed mods during updates.
 
-Open the manager's Settings page to change this setting. Turning it off skips the automatic reinstall. If you reinstall the manager yourself after a firmware change, it can still put previously enabled mods back. Safety checks skip restoration if the update mechanism is not supported or the reinstall package fails its integrity checks. Restoration has a 30-second deadline so a stalled command does not keep the shutdown hook waiting. Restoration has been verified on a Clara Colour reinstalling 6.0.276679. Future update procedures may need support in a newer manager version. Firmware 4.x updates already keep installed mods.
+Restoration has been verified on a Clara Colour reinstalling 6.0.276679. See [how restoration works](DEVELOPER.md#restore-after-firmware-updates) for compatibility and recovery details.
 
-## Remove
+## Uninstall NickelModManager
 
-Turn on any mods you want to keep using and choose **Restart to apply** first. Connect by USB, then delete `.adds/nickel-mod-manager/uninstall` or the whole `.adds/nickel-mod-manager` folder, eject and restart.
+1. Enable any mods you want to keep using and choose **Restart to apply** if you changed a switch.
+2. Connect by USB. Delete `.adds/nickel-mod-manager/uninstall` to keep your saved mod copies, or delete the entire `.adds/nickel-mod-manager/` folder to remove them too.
+3. Safely eject, disconnect, and restart. The manager removes itself. Enabled mods stay installed and disabled mods stay off.
 
-NickelModManager removes its library at that start. Other installed mods stay installed, and mods you turned off stay off. Deleting only the `uninstall` file keeps the saved copies of your mods; deleting the folder removes them too.
+You can reinstall the manager with the same package. Reinstalling also retries startup if the manager’s failsafe disabled it.
 
-To reinstall, copy the package again. The uninstall marker is created again on the first start. If the first start after installing, updating or a firmware update fails before Home has been up for three seconds, the manager stays disabled by its failsafe. Reinstalling retries startup.
+## For developers
 
-## Development
-
-See [DEVELOPER.md](DEVELOPER.md) for builds, source layout, tests, recovery behavior and device verification.
+NickelHook mods work with the manager as they are. Add a [mod manifest](docs/mod-manifest.md) to expose a version or settings. See the [developer guide](DEVELOPER.md) for builds, tests, and implementation details.
 
 ## Licence
 
-NickelModManager uses the [MIT licence](LICENSE). Its Lucide and Phosphor icons retain their [ISC and MIT notice](src/ui/icons/LICENSE).
+NickelModManager uses the [MIT licence](LICENSE). Its Lucide and Phosphor icons retain their [ISC and MIT notices](src/ui/icons/LICENSE).
